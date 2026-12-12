@@ -9,6 +9,7 @@ from app.controllers import (
     categoria_controller,
     parametro_controller,
     producto_controller,
+    reporte_controller,
     sesion_controller,
     usuario_controller,
 )
@@ -40,6 +41,7 @@ for controlador in (
     producto_controller,
     parametro_controller,
     caja_controller,
+    reporte_controller,
 ):
     app.include_router(controlador.router)
 
