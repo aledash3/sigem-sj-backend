@@ -138,6 +138,18 @@ fix(caja): impide una segunda apertura del mismo cajero
 test(caja): comprueba el cierre con diferencia de efectivo
 ```
 
+## Integración continua
+
+El [flujo de GitHub Actions](.github/workflows/ci.yml) se ejecuta en cada PR hacia `desarrollo` o `main` y al actualizar esas ramas. Los tres controles se ejecutan en paralelo.
+
+| Control | Qué comprueba |
+| --- | --- |
+| `calidad` | Ruff analiza el código de `app/` y `tests/`. |
+| `pruebas` | Pytest ejecuta las pruebas y exige al menos un 70 % de cobertura en `app.services`. |
+| `construccion` | Docker construye la imagen local del backend sin publicarla. |
+
+Si falla un control, abre sus detalles en el PR, corrige el problema y sube el cambio a la misma rama. Para repetir el análisis localmente, instala `ruff==0.17.7` en tu entorno virtual y ejecuta `ruff check app tests`.
+
 ## Uso diario
 
 - Consultar los registros con `docker compose logs api db`.
