@@ -5,6 +5,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.controllers import (
+    caja_controller,
     categoria_controller,
     parametro_controller,
     producto_controller,
@@ -38,6 +39,7 @@ for controlador in (
     categoria_controller,
     producto_controller,
     parametro_controller,
+    caja_controller,
 ):
     app.include_router(controlador.router)
 
