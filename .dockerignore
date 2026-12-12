@@ -3,6 +3,8 @@
 !app/**
 !tests/
 !tests/**
-!requirements.txt
+!pyproject.toml
+!uv.lock
+!ruff.toml
 **/__pycache__/
 **/*.pyc
