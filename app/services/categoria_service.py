@@ -1,6 +1,7 @@
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.database import transaccion
 from app.models.categoria import Categoria
 from app.repositories import categoria_repository
 from app.schemas.categoria_schema import CategoriaEntrada
@@ -17,7 +18,7 @@ def listar_categorias(sesion: Session) -> list[Categoria]:
 def crear_categoria(sesion: Session, datos: CategoriaEntrada) -> Categoria:
     categoria = Categoria(**datos.model_dump())
     try:
-        with sesion.begin():
+        with transaccion(sesion):
             categoria_repository.guardar(sesion, categoria)
     except IntegrityError as error:
         # El índice único también protege frente a dos altas simultáneas.

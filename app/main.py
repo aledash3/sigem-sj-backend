@@ -4,8 +4,15 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from app.controllers import categoria_controller
+from app.controllers import (
+    categoria_controller,
+    parametro_controller,
+    producto_controller,
+    sesion_controller,
+    usuario_controller,
+)
 from app.database import Base, obtener_motor
+from app.services.errores import ErrorNegocio
 
 
 @asynccontextmanager
@@ -24,7 +31,19 @@ app = FastAPI(
     version="0.1.0",
     lifespan=ciclo_de_vida,
 )
-app.include_router(categoria_controller.router)
+for controlador in (
+    sesion_controller,
+    usuario_controller,
+    categoria_controller,
+    producto_controller,
+    parametro_controller,
+):
+    app.include_router(controlador.router)
+
+
+@app.exception_handler(ErrorNegocio)
+async def error_de_negocio(request: Request, error: ErrorNegocio):
+    return JSONResponse(status_code=error.codigo_http, content={"detail": str(error)})
 
 
 @app.exception_handler(RequestValidationError)
@@ -37,6 +56,11 @@ async def datos_invalidos(request: Request, error: RequestValidationError):
         "string_too_long": "El texto supera la longitud permitida",
         "extra_forbidden": "Campo no permitido",
         "string_type": "Se esperaba texto",
+        "string_pattern_mismatch": "Formato inválido",
+        "greater_than_equal": "No puede ser negativo",
+        "less_than_equal": "Supera el valor máximo permitido",
+        "decimal_max_places": "Demasiados decimales",
+        "too_short": "Debe incluir al menos un elemento",
     }
     mensaje = mensajes.get(fallo["type"], "Valor inválido")
     return JSONResponse(status_code=422, content={"detail": f"{campo}: {mensaje}"})
