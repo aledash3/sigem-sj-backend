@@ -4,7 +4,7 @@ API REST del Grupo 01 para la tarea T02_03 de Ingeniería de Software.
 
 **Estado actual.** Configuración (RF-CF-01 a 07) gestiona sesiones, usuarios, catálogo, precios, IVA, parámetros y auditoría. Caja (RF-CAJ-01 a 10) gestiona turnos, movimientos, arqueo y cierre.
 
-[Requisitos de los módulos](docs/requisitos.md) · [Diseño por capas](docs/diseno.md) · [Pruebas](#pruebas) · [Cómo colaborar](#cómo-colaborar)
+[Requisitos de los módulos](docs/requisitos.md) · [Diseño por capas](docs/diseno.md) · [Pruebas](#dependencias-y-pruebas) · [Cómo colaborar](#cómo-colaborar)
 
 ## Inicio rápido
 
@@ -113,7 +113,11 @@ La primera solicitud devuelve `201`. Consultar **GET /api/categorias** para comp
 
 El ejemplo parte del catálogo de RF-CF-03. Para seguir la petición en el código, revisar el [controlador](app/controllers/categoria_controller.py), el [esquema](app/schemas/categoria_schema.py), el [servicio](app/services/categoria_service.py), el [repositorio](app/repositories/categoria_repository.py) y el [modelo](app/models/categoria.py).
 
-## Pruebas
+## Dependencias y pruebas
+
+Todo el backend comparte `pyproject.toml` y `uv.lock`. El primero declara las dependencias directas y el segundo fija las versiones resueltas para desarrollo, Docker y GitHub Actions. La imagen incluye el grupo `dev` para ejecutar las pruebas del equipo.
+
+### Con Docker
 
 Tras modificar código o pruebas, reconstruir la imagen para que Docker incluya los cambios.
 
@@ -122,7 +126,19 @@ docker compose up -d --build
 docker compose exec api python -m pytest -q --cov=app.services --cov-report=term-missing
 ```
 
-Las pruebas usan SQLite en memoria para aislar cada caso; las fixtures comunes están en [tests/conftest.py](tests/conftest.py). El ejemplo en Swagger utiliza la base PostgreSQL local. La cobertura se calcula sobre los servicios implementados.
+### Con Python local
+
+Instala [uv](https://docs.astral.sh/uv/getting-started/installation/) y configura `.env` como indica el paso 2. Desde la raíz del repositorio ejecuta
+
+```bash
+uv sync --locked
+uv run --locked ruff check app tests
+uv run --locked python -m pytest -q --cov=app.services --cov-report=term-missing --cov-fail-under=70
+```
+
+Las pruebas usan SQLite en memoria para aislar cada caso. Las fixtures comunes están en [tests/conftest.py](tests/conftest.py). El ejemplo en Swagger utiliza la base PostgreSQL local.
+
+Al actualizar tu rama desde `desarrollo`, ejecuta `uv sync --locked` o reconstruye la imagen de Docker. Para añadir una biblioteca usa `uv add nombre` o `uv add --dev nombre` si solo sirve para desarrollo. Incluye los cambios de `pyproject.toml` y `uv.lock` en el mismo commit. Si dos ramas cambian las dependencias, combina sus declaraciones en `pyproject.toml` y regenera el archivo de bloqueo con `uv lock`.
 
 ## Cómo colaborar
 
@@ -170,7 +186,7 @@ El [flujo de GitHub Actions](.github/workflows/ci.yml) se ejecuta en cada PR hac
 | `pruebas` | Pytest ejecuta las pruebas y exige al menos un 70 % de cobertura en `app.services`. |
 | `construccion` | Docker construye la imagen local del backend sin publicarla. |
 
-Si falla un control, abre sus detalles en el PR, corrige el problema y sube el cambio a la misma rama. Para repetir el análisis localmente, instala `ruff==0.17.7` en tu entorno virtual y ejecuta `ruff check app tests`.
+Si falla un control, abre sus detalles en el PR, corrige el problema y sube el cambio a la misma rama. Los controles usan `--locked` para detectar si falta actualizar `uv.lock`.
 
 ## Uso diario
 
