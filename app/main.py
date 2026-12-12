@@ -11,14 +11,15 @@ from app.controllers import (
     sesion_controller,
     usuario_controller,
 )
-from app.database import Base, obtener_motor
+from app.database import obtener_motor
+from app.esquema import preparar_base_datos
 from app.services.errores import ErrorNegocio
 
 
 @asynccontextmanager
 async def ciclo_de_vida(app: FastAPI):
     motor = obtener_motor()
-    Base.metadata.create_all(motor)
+    preparar_base_datos(motor)
     try:
         yield
     finally:
