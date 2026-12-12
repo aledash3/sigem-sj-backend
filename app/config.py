@@ -1,3 +1,5 @@
+from functools import lru_cache
+
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
@@ -12,6 +14,12 @@ class Configuracion(BaseSettings):
     postgres_host: str
     postgres_port: int = 5432
 
+    # Autenticación (RNF-10). JWT_SECRETO es obligatorio y no se publica.
+    jwt_secreto: SecretStr
+    jwt_minutos: int = 480
+    intentos_maximos: int = 5
+    minutos_bloqueo: int = 15
+
     @property
     def url_base_datos(self) -> URL:
         return URL.create(
@@ -22,3 +30,8 @@ class Configuracion(BaseSettings):
             port=self.postgres_port,
             database=self.postgres_db,
         )
+
+
+@lru_cache
+def obtener_configuracion() -> Configuracion:
+    return Configuracion()
