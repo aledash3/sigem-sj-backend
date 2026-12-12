@@ -2,7 +2,7 @@
 
 API REST del Grupo 01 para la tarea T02_03 de Ingeniería de Software.
 
-**Estado inicial.** Se pueden registrar y consultar categorías en PostgreSQL. El ejemplo muestra cómo conectar FastAPI, Pydantic y SQLAlchemy con una arquitectura por capas. Los siete módulos están en planificación.
+**Estado actual.** Módulo de Configuración (RF-CF-01 a 07): sesiones con roles, usuarios, categorías, productos, precios, IVA, parámetros del negocio y bitácora de auditoría. El ejemplo de categorías muestra cómo conectar FastAPI, Pydantic y SQLAlchemy con una arquitectura por capas.
 
 [Requisitos de los módulos](docs/requisitos.md) · [Diseño por capas](docs/diseno.md) · [Pruebas](#pruebas) · [Cómo colaborar](#cómo-colaborar)
 
@@ -25,7 +25,7 @@ En PowerShell, copiar el ejemplo una sola vez.
 Copy-Item .env.example .env
 ```
 
-En Linux o macOS, usar `cp .env.example .env`. Abrir `.env` y completar `POSTGRES_PASSWORD` con una contraseña local nueva. Mantener `POSTGRES_HOST=db` para que la API encuentre el contenedor de PostgreSQL. Git excluye el archivo `.env`.
+En Linux o macOS, usar `cp .env.example .env`. Abrir `.env` y completar `POSTGRES_PASSWORD` con una contraseña local nueva y `JWT_SECRETO` con un valor aleatorio propio de al menos 32 caracteres; la API no arranca con uno vacío o más corto (por ejemplo, `python -c "import secrets; print(secrets.token_hex(32))"`). Si ya tenías un `.env`, agrega solo `JWT_SECRETO`. Mantener `POSTGRES_HOST=db` para que la API encuentre el contenedor de PostgreSQL. Git excluye el archivo `.env`.
 
 ### 3. Iniciar la API
 
@@ -36,7 +36,39 @@ docker compose ps
 
 Esperar a que la base esté disponible y abrir [Swagger UI](http://127.0.0.1:8000/docs). También se puede consultar [ReDoc](http://127.0.0.1:8000/redoc) o descargar el [contrato OpenAPI](http://127.0.0.1:8000/openapi.json).
 
-La API escucha únicamente en la interfaz local del equipo. Esta versión de desarrollo todavía no tiene autenticación. Usar datos ficticios.
+La API escucha únicamente en la interfaz local del equipo. Usar datos ficticios.
+
+### 4. Crear tu administrador local
+
+No hay usuarios ni contraseñas en el repositorio. Con la base vacía, cada integrante crea su propio administrador:
+
+1. En Swagger, ejecutar **POST /api/sesiones/administrador-inicial** con datos ficticios. Solo funciona una vez; después responde `409`. También registra los roles `ADMINISTRADOR`, `CAJERO` y `BODEGUERO`.
+2. Ejecutar **POST /api/sesiones** con ese correo y contraseña, y copiar `access_token`.
+3. Pulsar **Authorize**, pegar el token y confirmar. Desde ahí, crear cajeros y bodegueros con **POST /api/usuarios**.
+
+## Módulo de Configuración
+
+| Método | Ruta | Rol | Requisito |
+| --- | --- | --- | --- |
+| POST | `/api/sesiones` | Público | Inicio de sesión; bloqueo de 15 minutos tras 5 fallos (RNF-10) |
+| POST | `/api/sesiones/administrador-inicial` | Público, una sola vez | Primer acceso sin publicar credenciales |
+| GET, POST, PATCH | `/api/usuarios`, `/api/usuarios/{id}`, `/api/usuarios/{id}/desactivar` | Administrador | RF-CF-01, 02 y 06 |
+| GET | `/api/productos`, `/api/productos/{id}`, `/api/productos/codigo-barras/{codigo}` | Cualquier sesión | RF-CF-03, RF-VEN-01 |
+| POST, PATCH | `/api/productos`, `/api/productos/{id}` | Administrador | RF-CF-03 |
+| PATCH | `/api/productos/{id}/precio`, `/api/productos/{id}/desactivar` | Administrador | RF-CF-04; queda en la bitácora |
+| GET, PATCH | `/api/parametros` | Lectura: cualquier sesión. Cambios: administrador | RF-CF-05 y 07 |
+| PATCH | `/api/categorias/{id}/iva` | Administrador | IVA por categoría (RF-CF-05) |
+| GET | `/api/bitacora` | Administrador | Registro inmutable (RNF-11) |
+
+### Cómo usarlo desde otro módulo
+
+- **Usuario y permisos:** `from app.dependencias import UsuarioActual, SoloAdministrador, requiere_roles`. Por ejemplo, `usuario: Annotated[Usuario, Depends(requiere_roles(CAJERO, ADMINISTRADOR))]`. Los nombres de rol están en `app/models/rol.py`.
+- **Errores:** lanzar `NoEncontrado`, `Conflicto`, `SinPermiso` o `ErrorNegocio` de `app/services/errores.py`. `main.py` responde `{"detail": "..."}` con 404, 409, 403 o 422.
+- **Transacciones:** envolver la operación del servicio en `with transaccion(sesion):` (de `app/database.py`). A diferencia de `sesion.begin()`, funciona aunque la sesión ya haya leído el usuario autenticado.
+- **Bitácora:** `bitacora_service.registrar(sesion, usuario.id, "venta", "ANULAR", anterior, nuevo)` dentro de la misma transacción.
+- **Parámetros:** `parametro_service.valor(sesion, "dias_mora", "30")`. Claves acordadas: `dias_aviso_caducidad`, `dias_mora`, `compras_cliente_frecuente`, `razon_social`, `ruc`, `direccion`, `secuencial_factura`.
+- **Producto:** `Producto.stock_actual` lo modifica solo Inventario. Las llaves foráneas apuntan a `producto.id`, `usuario.id` y `categoria.id`.
+- **Pruebas:** `tests/conftest.py` ofrece las fixtures `cliente`, `admin`, `cajero` y `producto`, y la función `crear_usuario`.
 
 ## Probar el ejemplo de categorías
 
@@ -46,7 +78,7 @@ La API escucha únicamente en la interfaz local del equipo. Esta versión de des
 | POST | `/api/categorias` | Registra una categoría y devuelve su identificador |
 | GET | `/api/categorias` | Lista las categorías por nombre |
 
-En Swagger, abrir **POST /api/categorias**, seleccionar **Try it out** y ejecutar la solicitud con **Execute**.
+Las categorías requieren sesión: registrar exige rol administrador y consultar, cualquier rol. En Swagger, después de **Authorize**, abrir **POST /api/categorias**, seleccionar **Try it out** y ejecutar la solicitud con **Execute**.
 
 ```json
 {
@@ -68,7 +100,7 @@ docker compose up -d --build
 docker compose exec api python -m pytest -q --cov=app.services --cov-report=term-missing
 ```
 
-Las [pruebas de categorías](tests/test_categoria.py) usan SQLite en memoria para aislar cada caso. El ejemplo en Swagger utiliza la base PostgreSQL local. La cobertura se calcula sobre los servicios implementados.
+Las pruebas usan SQLite en memoria para aislar cada caso; las fixtures comunes están en [tests/conftest.py](tests/conftest.py). El ejemplo en Swagger utiliza la base PostgreSQL local. La cobertura se calcula sobre los servicios implementados.
 
 ## Cómo colaborar
 
