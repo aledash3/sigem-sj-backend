@@ -2,6 +2,7 @@ FROM python:3.13-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /proyecto
+RUN chown 1000:1000 /proyecto
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
