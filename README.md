@@ -2,7 +2,7 @@
 
 API REST del Grupo 01 para la tarea T02_03 de Ingeniería de Software.
 
-**Estado actual.** Módulo de Configuración (RF-CF-01 a 07): sesiones con roles, usuarios, categorías, productos, precios, IVA, parámetros del negocio y bitácora de auditoría. El ejemplo de categorías muestra cómo conectar FastAPI, Pydantic y SQLAlchemy con una arquitectura por capas.
+**Estado actual.** Configuración (RF-CF-01 a 07) gestiona sesiones, usuarios, catálogo, precios, IVA, parámetros y auditoría. Caja (RF-CAJ-01 a 10) gestiona turnos, movimientos, arqueo y cierre.
 
 [Requisitos de los módulos](docs/requisitos.md) · [Diseño por capas](docs/diseno.md) · [Pruebas](#pruebas) · [Cómo colaborar](#cómo-colaborar)
 
@@ -69,6 +69,28 @@ No hay usuarios ni contraseñas en el repositorio. Con la base vacía, cada inte
 - **Parámetros:** `parametro_service.valor(sesion, "dias_mora", "30")`. Claves acordadas: `dias_aviso_caducidad`, `dias_mora`, `compras_cliente_frecuente`, `razon_social`, `ruc`, `direccion`, `secuencial_factura`.
 - **Producto:** `Producto.stock_actual` lo modifica solo Inventario. Las llaves foráneas apuntan a `producto.id`, `usuario.id` y `categoria.id`.
 - **Pruebas:** `tests/conftest.py` ofrece las fixtures `cliente`, `admin`, `cajero` y `producto`, y la función `crear_usuario`.
+
+## Módulo de Caja
+
+El cajero y el administrador operan su propio turno. El administrador puede consultar también los de otros usuarios. En Swagger, autoriza la sesión y conserva el `id` que devuelve la apertura.
+
+| Método y ruta | Datos de ejemplo | Resultado |
+| --- | --- | --- |
+| POST `/api/caja/turnos` | `{"monto_inicial":"50.00"}` | Abre el turno a nombre del usuario autenticado. Una segunda apertura devuelve 409. |
+| POST `/api/caja/turnos/{id_turno}/movimientos` | `{"tipo":"EGRESO","monto":"15.00","concepto":"Pago al panadero"}` | Registra un egreso o un `INGRESO` manual. |
+| GET `/api/caja/turnos/{id_turno}` | Sin cuerpo | Devuelve ventas por medio de pago, ingresos, egresos y efectivo esperado. |
+| POST `/api/caja/turnos/{id_turno}/cierre` | `{"efectivo_contado":"35.00","transferencias_verificadas":"0"}` | Guarda el arqueo en la bitácora y bloquea el turno. Si el efectivo no cuadra, exige `observacion` (422). |
+
+### Integración con Ventas y Clientes
+
+Las siguientes funciones de [caja_service](app/services/caja_service.py) reciben la misma sesión y el usuario autenticado dentro de la transacción de origen. Los importes son `Decimal`. Los módulos de Ventas (#4) y Clientes (#6) deben llamar a estas funciones al confirmar sus respectivas operaciones.
+
+- `registrar_venta(sesion, id_turno, actor, id_venta, monto, medio_pago)` recibe el total de venta sin vuelto. Los medios son `EFECTIVO`, `TRANSFERENCIA`, `QR` y `FIADO`. El resumen agrupa QR y transferencias.
+- `registrar_abono(sesion, id_turno, actor, id_abono, monto)` recibe una sola vez cada abono en efectivo, aunque se reparta entre varios fiados. Se suma a ingresos. Evita ingresarlo también como movimiento manual.
+
+Un cobro repetido del mismo tipo e identificador o un turno cerrado produce un conflicto (409). Deja que el error revierta la transacción completa.
+
+La [prueba del issue #5](tests/test_caja.py) comprueba que $50 iniciales + $30 vendidos en efectivo + $10 de abono − $15 de egreso dan $75. Con $73 contados, solo permite cerrar al justificar los −$2.
 
 ## Probar el ejemplo de categorías
 
