@@ -221,6 +221,29 @@ Si falla un control, abre sus detalles en el PR, corrige el problema y sube el c
 - Detener los servicios con `docker compose down`. El volumen conserva los datos de PostgreSQL.
 - Volver a iniciar con `docker compose up -d`. Si cambiaron archivos, agregar `--build`.
 
-## Uso de IA
+## Uso de inteligencia artificial
 
-La base inicial se preparó con apoyo de OpenAI Codex. Cada integrante debe revisar el código que integre y documentar sus interacciones, pruebas y correcciones en el anexo individual de la T02_03. Mantener fuera del repositorio las credenciales, los datos personales y los informes individuales.
+El equipo utilizó herramientas de IA generativa para desarrollar, revisar y probar SIGEM-SJ.
+
+### Registro de herramientas utilizadas
+
+| Integrante | Empresa | Herramienta | Módulo o tarea | Pull request |
+| --- | --- | --- | --- | --- |
+| David Cruz | OpenAI | Codex | Integración continua | [#9](https://github.com/aledash3/sigem-sj-backend/pull/9) |
+| David Cruz | OpenAI | Codex | Gestión de dependencias | [#10](https://github.com/aledash3/sigem-sj-backend/pull/10) |
+| David Cruz | OpenAI | Codex | Caja | [#11](https://github.com/aledash3/sigem-sj-backend/pull/11) |
+| David Cruz | OpenAI | Codex | Reportes | [#12](https://github.com/aledash3/sigem-sj-backend/pull/12) |
+| Patricio Proaño | Anthropic | Claude Code | Configuración | [#8](https://github.com/aledash3/sigem-sj-backend/pull/8) |
+
+### Alcance del uso de IA
+
+| Integrante | Actividades asistidas | Métodos de verificación |
+| --- | --- | --- |
+| David Cruz | Inicialización del repositorio, implementación de Caja y Reportes, gestión de dependencias con uv, integración continua, pruebas y documentación. | Ruff, Pytest, PostgreSQL, Docker y GitHub Actions. |
+| Patricio Proaño | Correcciones solicitadas en la revisión del PR #8 sobre herencia del IVA, campos nulos, tipos y rangos de parámetros, validación de `JWT_SECRETO`, inmutabilidad de la bitácora y estilo del código. | Ruff, Pytest, PostgreSQL y GitHub Actions. |
+
+### Responsabilidad académica
+
+Cada integrante es responsable de comprender, revisar y validar sus contribuciones. En el anexo de su informe individual de la T02_03 debe documentar las consultas a la IA, las respuestas, las correcciones y las evidencias de verificación.
+
+Las credenciales, los datos personales de prueba y los informes individuales deben mantenerse fuera del repositorio público.
