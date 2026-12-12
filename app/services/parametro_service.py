@@ -40,10 +40,16 @@ def actualizar(sesion: Session, datos: list[ParametroEntrada], actor: Usuario) -
 
 
 def configurar_iva(sesion: Session, id_categoria: int, tarifa: Decimal, actor: Usuario) -> IvaCategoriaRespuesta:
+    """RF-CF-05: guarda la tarifa en la categoría (la heredan los productos nuevos) y la aplica
+    a los productos que ya existen."""
     with transaccion(sesion):
-        if categoria_repository.buscar_por_id(sesion, id_categoria) is None:
+        categoria = categoria_repository.buscar_por_id(sesion, id_categoria)
+        if categoria is None:
             raise NoEncontrado("La categoría no existe.")
+        anterior = categoria.tarifa_iva
+        categoria.tarifa_iva = tarifa
         actualizados = producto_repository.actualizar_iva_de_categoria(sesion, id_categoria, tarifa)
-        bitacora_service.registrar(sesion, actor.id, "categoria", "CONFIGURAR_IVA", None,
+        bitacora_service.registrar(sesion, actor.id, "categoria", "CONFIGURAR_IVA",
+                                   {"id": id_categoria, "tarifa_iva": anterior},
                                    {"id": id_categoria, "tarifa_iva": tarifa, "productos": actualizados})
     return IvaCategoriaRespuesta(id_categoria=id_categoria, tarifa_iva=tarifa, productos_actualizados=actualizados)

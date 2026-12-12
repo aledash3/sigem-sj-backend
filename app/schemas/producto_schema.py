@@ -21,7 +21,10 @@ class ProductoEntrada(Entrada):
     costo_unitario: Decimal = Field(default=Decimal("0"), examples=["0.80"], **Dinero)
     precio_venta: Decimal = Field(examples=["1.10"], **Dinero)
     unidad_medida: str = Field(min_length=1, max_length=20, examples=["unidad"])
-    tarifa_iva: Decimal = Field(default=Decimal("0"), examples=["0"], **Tarifa)
+    tarifa_iva: Decimal | None = Field(
+        default=None, examples=[None], **Tarifa,
+        description="Si se omite, el producto hereda el IVA configurado en su categoría (RF-CF-05).",
+    )
     stock_minimo: Decimal = Field(default=Decimal("0"), examples=[5], **Cantidad)
     es_perecible: bool = Field(default=False, examples=[True])
 

@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -12,6 +14,7 @@ class CategoriaRespuesta(CategoriaEntrada):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    tarifa_iva: Decimal
 
 
 class ErrorCategoria(BaseModel):

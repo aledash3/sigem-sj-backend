@@ -38,7 +38,8 @@ def actualizar(datos: ParametrosEntrada, sesion: Sesion, actor: SoloAdministrado
               responses=errores(**PERMISOS, e404="La categoría no existe", e422="Tarifa inválida"))
 def configurar_iva(id_categoria: int, datos: IvaCategoriaEntrada, sesion: Sesion,
                    actor: SoloAdministrador) -> IvaCategoriaRespuesta:
-    """Rol: ADMINISTRADOR. Aplica la tarifa a todos los productos de la categoría (RF-CF-05)."""
+    """Rol: ADMINISTRADOR. Guarda la tarifa en la categoría para que la hereden los productos nuevos
+    y la aplica a los productos existentes (RF-CF-05)."""
     return parametro_service.configurar_iva(sesion, id_categoria, datos.tarifa_iva, actor)
 
 
