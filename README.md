@@ -2,7 +2,7 @@
 
 API REST del Grupo 01 para la tarea T02_03 de Ingeniería de Software.
 
-**Estado actual.** Configuración (RF-CF-01 a 07) gestiona sesiones, usuarios, catálogo, precios, IVA, parámetros y auditoría. Caja (RF-CAJ-01 a 10) gestiona turnos, movimientos, arqueo y cierre.
+**Estado actual.** Configuración (RF-CF-01 a 07) gestiona sesiones, usuarios, catálogo, precios, IVA, parámetros y auditoría. Caja (RF-CAJ-01 a 10) gestiona turnos, movimientos, arqueo y cierre. [Reportes](#módulo-de-reportes) (RF-REP-01 a 09) consulta y exporta los datos disponibles.
 
 [Requisitos de los módulos](docs/requisitos.md) · [Diseño por capas](docs/diseno.md) · [Pruebas](#dependencias-y-pruebas) · [Cómo colaborar](#cómo-colaborar)
 
@@ -91,6 +91,33 @@ Las siguientes funciones de [caja_service](app/services/caja_service.py) reciben
 Un cobro repetido del mismo tipo e identificador o un turno cerrado produce un conflicto (409). Deja que el error revierta la transacción completa.
 
 La [prueba del issue #5](tests/test_caja.py) comprueba que $50 iniciales + $30 vendidos en efectivo + $10 de abono − $15 de egreso dan $75. Con $73 contados, solo permite cerrar al justificar los −$2.
+
+## Módulo de Reportes
+
+En Swagger, abre **Reportes** con sesión de administrador. Las ocho rutas son de lectura (`GET`). Elige `formato=json`, `pdf` o `xlsx` con los mismos filtros. El cajero puede obtener solo sus propios cierres. Tanto la consulta como los archivos aplican el mismo control de permisos.
+
+| Ruta bajo `/api/reportes/` | Filtros | Resultado |
+| --- | --- | --- |
+| `diario` | `dia` opcional | Ventas por medio de pago y alertas de stock y caducidad. |
+| `inventario` | `id_categoria` opcional | Stock activo, costo y valor por producto y categoría. |
+| `sin-movimiento` | `dias` y `dia` opcionales | Última venta y valor inmovilizado. Incluye artículos sin ventas anteriores. |
+| `ventas` | `desde`, `hasta` | Cantidades, ventas, base sin IVA, costo histórico y utilidad bruta por producto y categoría. |
+| `horarios` | `desde`, `hasta` | Número de ventas y total por día de la semana y hora. |
+| `cierres` | `desde`, `hasta`, `id_cajero` opcional | Turnos cerrados, importes de Caja y detalle separado de anulaciones. |
+| `clientes-frecuentes` | `desde`, `hasta`, `minimo_visitas` opcional | Clientes ordenados por monto, con visitas y última compra. |
+| `mensual` | `anio`, `mes` | Base imponible, IVA y total por comprobante, más compras por proveedor. |
+
+Por ejemplo, `GET /api/reportes/ventas?desde=2026-12-01&hasta=2026-12-31&formato=xlsx`. Las fechas incluyen ambos días en la zona de Guayaquil. Solo se suman ventas confirmadas. El costo usa el valor histórico del detalle. La utilidad se calcula restando ese costo de la base sin IVA.
+
+### Datos que necesita cada módulo
+
+Reportes lee las tablas de la SDD sin crearlas ni modificarlas. Si falta una fuente, revisa `avisos` en JSON o las notas del archivo antes de usar los totales. Mientras falte `venta`, el panel y las franjas horarias muestran cobros de Caja sin conciliar. Los demás informes omiten las secciones que aún no se pueden calcular.
+
+- **Ventas (#4)** aporta `venta` y `detalle_venta` con fechas UTC, estados `CONFIRMADA` y `ANULADA`, medio, subtotal, IVA, total, cantidad, costo unitario y subtotal de línea. El resumen mensual usa `tipo_comprobante` si existe o identifica facturas por la relación con `comprobante_sri`.
+- **Inventario (#3)** actualiza `producto.stock_actual` y aporta `lote_caducidad`. El panel toma el stock actual y el umbral de días de Configuración.
+- **Proveedores (#2)** aporta `compra_proveedor` y `proveedor`. **Clientes (#6)** aporta `cliente` y Ventas registra `id_cliente` en cada compra asociada.
+
+Para comprobar los totales de los tres formatos y medir las consultas con 10.000 ventas ficticias, ejecuta `uv run --locked python -m pytest tests/test_reportes.py -q -s`. Las [pruebas](tests/test_reportes.py) usan tablas temporales aisladas.
 
 ## Probar el ejemplo de categorías
 
