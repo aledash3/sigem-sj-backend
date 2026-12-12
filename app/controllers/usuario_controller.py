@@ -6,7 +6,12 @@ from sqlalchemy.orm import Session
 from app.database import obtener_sesion
 from app.dependencias import SoloAdministrador
 from app.schemas.error_schema import errores
-from app.schemas.usuario_schema import RolRespuesta, UsuarioCambios, UsuarioEntrada, UsuarioRespuesta
+from app.schemas.usuario_schema import (
+    RolRespuesta,
+    UsuarioCambios,
+    UsuarioEntrada,
+    UsuarioRespuesta,
+)
 from app.services import usuario_service
 
 router = APIRouter(prefix="/api/usuarios", tags=["Configuración · Usuarios"])

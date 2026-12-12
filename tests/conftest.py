@@ -2,15 +2,15 @@ import os
 
 os.environ.setdefault("JWT_SECRETO", "secreto-solo-para-pruebas-con-32-caracteres-o-mas")
 
-import pytest  # noqa: E402
-from httpx import ASGITransport, AsyncClient  # noqa: E402
-from sqlalchemy import create_engine  # noqa: E402
-from sqlalchemy.orm import Session  # noqa: E402
-from sqlalchemy.pool import StaticPool  # noqa: E402
+import pytest
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
 
-from app.database import obtener_sesion  # noqa: E402
-from app.esquema import preparar_base_datos  # noqa: E402
-from app.main import app  # noqa: E402
+from app.database import obtener_sesion
+from app.esquema import preparar_base_datos
+from app.main import app
 
 CONTRASENA = "Clave.Segura1"
 ADMIN = {"nombre_completo": "Administradora de Prueba", "cedula": "1700000001",

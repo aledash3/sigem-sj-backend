@@ -13,7 +13,7 @@ class Categoria(Base):
     nombre: Mapped[str] = mapped_column(String(80))
     descripcion: Mapped[str | None] = mapped_column(String(250))
     # RF-CF-05: tarifa que heredan los productos nuevos de la categoría
-    tarifa_iva: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal("0"), server_default="0")
+    tarifa_iva: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal(0), server_default="0")
 
     __table_args__ = (
         Index("uq_categoria_nombre", func.lower(nombre), unique=True),

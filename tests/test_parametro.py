@@ -33,7 +33,7 @@ async def test_iva_por_categoria(cliente, admin, producto):
     respuesta = await cliente.patch("/api/categorias/1/iva", headers=admin, json={"tarifa_iva": "15"})
     assert respuesta.json()["productos_actualizados"] == 1
     actualizado = (await cliente.get(f"/api/productos/{producto['id']}", headers=admin)).json()
-    assert Decimal(actualizado["tarifa_iva"]) == Decimal("15")
+    assert Decimal(actualizado["tarifa_iva"]) == Decimal(15)
     assert (await cliente.patch("/api/categorias/99/iva", headers=admin, json={"tarifa_iva": "15"})).status_code == 404
 
 

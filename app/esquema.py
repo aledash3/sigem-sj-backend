@@ -13,17 +13,23 @@ MENSAJE_BITACORA = "La bitácora de auditoría no admite cambios ni borrados."
 
 _POSTGRESQL = [
     # RF-CF-05: columna añadida después de publicar la tabla categoria en desarrollo
-    "ALTER TABLE categoria ADD COLUMN IF NOT EXISTS tarifa_iva NUMERIC(5, 2) NOT NULL DEFAULT 0 "
-    "CONSTRAINT ck_categoria_tarifa_iva CHECK (tarifa_iva BETWEEN 0 AND 100)",
+    (
+        "ALTER TABLE categoria ADD COLUMN IF NOT EXISTS tarifa_iva NUMERIC(5, 2) NOT NULL DEFAULT 0 "
+        "CONSTRAINT ck_categoria_tarifa_iva CHECK (tarifa_iva BETWEEN 0 AND 100)"
+    ),
     # RNF-11: la bitácora es inmutable también para quien se conecte directamente a PostgreSQL
     f"""CREATE OR REPLACE FUNCTION bitacora_inmutable() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN
             RAISE EXCEPTION '{MENSAJE_BITACORA}' USING ERRCODE = 'insufficient_privilege';
         END $$""",
-    "CREATE OR REPLACE TRIGGER tg_bitacora_inmutable BEFORE UPDATE OR DELETE ON bitacora_auditoria "
-    "FOR EACH ROW EXECUTE FUNCTION bitacora_inmutable()",
-    "CREATE OR REPLACE TRIGGER tg_bitacora_sin_truncate BEFORE TRUNCATE ON bitacora_auditoria "
-    "FOR EACH STATEMENT EXECUTE FUNCTION bitacora_inmutable()",
+    (
+        "CREATE OR REPLACE TRIGGER tg_bitacora_inmutable BEFORE UPDATE OR DELETE ON bitacora_auditoria "
+        "FOR EACH ROW EXECUTE FUNCTION bitacora_inmutable()"
+    ),
+    (
+        "CREATE OR REPLACE TRIGGER tg_bitacora_sin_truncate BEFORE TRUNCATE ON bitacora_auditoria "
+        "FOR EACH STATEMENT EXECUTE FUNCTION bitacora_inmutable()"
+    ),
 ]
 
 # Equivalente para la base SQLite en memoria de las pruebas
