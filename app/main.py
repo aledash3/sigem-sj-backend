@@ -63,7 +63,14 @@ async def datos_invalidos(request: Request, error: RequestValidationError):
         "decimal_max_places": "Demasiados decimales",
         "too_short": "Debe incluir al menos un elemento",
     }
-    mensaje = mensajes.get(fallo["type"], "Valor inválido")
+    regla_propia = fallo.get("ctx", {}).get("error")
+    if isinstance(regla_propia, ValueError):
+        # Reglas propias (por ejemplo, el catálogo de parámetros): su mensaje ya nombra el campo
+        return JSONResponse(status_code=422, content={"detail": str(regla_propia)})
+    if fallo["type"] != "missing" and fallo.get("input", "") is None:
+        mensaje = "No puede ser nulo"
+    else:
+        mensaje = mensajes.get(fallo["type"], "Valor inválido")
     return JSONResponse(status_code=422, content={"detail": f"{campo}: {mensaje}"})
 
 

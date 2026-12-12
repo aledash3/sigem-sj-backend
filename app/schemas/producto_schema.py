@@ -30,16 +30,20 @@ class ProductoEntrada(Entrada):
 
 
 class ProductoCambios(Entrada):
-    """El precio se cambia en PATCH /api/productos/{id}/precio para dejarlo en la bitácora."""
+    """El precio se cambia en PATCH /api/productos/{id}/precio para dejarlo en la bitácora.
+
+    Los campos se pueden omitir, pero solo codigo_barras admite null: los demás son obligatorios
+    en la tabla y un null responde 422.
+    """
 
     codigo_barras: str | None = Field(default=None, min_length=1, max_length=30)
-    nombre: str | None = Field(default=None, min_length=1, max_length=120)
-    id_categoria: int | None = None
-    costo_unitario: Decimal | None = Field(default=None, **Dinero)
-    unidad_medida: str | None = Field(default=None, min_length=1, max_length=20)
-    tarifa_iva: Decimal | None = Field(default=None, **Tarifa)
-    stock_minimo: Decimal | None = Field(default=None, **Cantidad)
-    es_perecible: bool | None = None
+    nombre: str = Field(default=None, min_length=1, max_length=120)
+    id_categoria: int = None
+    costo_unitario: Decimal = Field(default=None, **Dinero)
+    unidad_medida: str = Field(default=None, min_length=1, max_length=20)
+    tarifa_iva: Decimal = Field(default=None, **Tarifa)
+    stock_minimo: Decimal = Field(default=None, **Cantidad)
+    es_perecible: bool = None
 
 
 class PrecioEntrada(Entrada):
