@@ -25,7 +25,7 @@ En PowerShell, copiar el ejemplo una sola vez.
 Copy-Item .env.example .env
 ```
 
-En Linux o macOS, usar `cp .env.example .env`. Abrir `.env` y completar `POSTGRES_PASSWORD` con una contraseña local nueva y `JWT_SECRETO` con un valor aleatorio propio (por ejemplo, `python -c "import secrets; print(secrets.token_hex(32))"`). Si ya tenías un `.env`, agrega solo `JWT_SECRETO`. Mantener `POSTGRES_HOST=db` para que la API encuentre el contenedor de PostgreSQL. Git excluye el archivo `.env`.
+En Linux o macOS, usar `cp .env.example .env`. Abrir `.env` y completar `POSTGRES_PASSWORD` con una contraseña local nueva y `JWT_SECRETO` con un valor aleatorio propio de al menos 32 caracteres; la API no arranca con uno vacío o más corto (por ejemplo, `python -c "import secrets; print(secrets.token_hex(32))"`). Si ya tenías un `.env`, agrega solo `JWT_SECRETO`. Mantener `POSTGRES_HOST=db` para que la API encuentre el contenedor de PostgreSQL. Git excluye el archivo `.env`.
 
 ### 3. Iniciar la API
 
