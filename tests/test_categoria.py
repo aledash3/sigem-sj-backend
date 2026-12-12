@@ -8,7 +8,7 @@ async def test_registro_y_consulta(cliente, admin):
     assert (await cliente.get(RUTA, headers=admin)).json() == []
     respuesta = await cliente.post(RUTA, headers=admin, json={"nombre": "  Lácteos  "})
     assert respuesta.status_code == 201
-    assert respuesta.json() == {"id": 1, "nombre": "Lácteos", "descripcion": None}
+    assert respuesta.json() == {"id": 1, "nombre": "Lácteos", "descripcion": None, "tarifa_iva": "0.00"}
     assert (await cliente.get(RUTA, headers=admin)).json() == [respuesta.json()]
 
 

@@ -1,6 +1,6 @@
 import os
 
-os.environ.setdefault("JWT_SECRETO", "secreto-solo-para-pruebas")
+os.environ.setdefault("JWT_SECRETO", "secreto-solo-para-pruebas-con-32-caracteres-o-mas")
 
 import pytest  # noqa: E402
 from httpx import ASGITransport, AsyncClient  # noqa: E402
@@ -8,7 +8,8 @@ from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
-from app.database import Base, obtener_sesion  # noqa: E402
+from app.database import obtener_sesion  # noqa: E402
+from app.esquema import preparar_base_datos  # noqa: E402
 from app.main import app  # noqa: E402
 
 CONTRASENA = "Clave.Segura1"
@@ -25,7 +26,7 @@ def anyio_backend():
 def motor():
     # Cada prueba usa una base en memoria, independiente de PostgreSQL.
     motor = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    Base.metadata.create_all(motor)
+    preparar_base_datos(motor)
     yield motor
     motor.dispose()
 
