@@ -1,0 +1,85 @@
+import os
+
+os.environ.setdefault("JWT_SECRETO", "secreto-solo-para-pruebas")
+
+import pytest  # noqa: E402
+from httpx import ASGITransport, AsyncClient  # noqa: E402
+from sqlalchemy import create_engine  # noqa: E402
+from sqlalchemy.orm import Session  # noqa: E402
+from sqlalchemy.pool import StaticPool  # noqa: E402
+
+from app.database import Base, obtener_sesion  # noqa: E402
+from app.main import app  # noqa: E402
+
+CONTRASENA = "Clave.Segura1"
+ADMIN = {"nombre_completo": "Administradora de Prueba", "cedula": "1700000001",
+         "correo": "admin@example.org", "contrasena": CONTRASENA}
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+@pytest.fixture
+def motor():
+    # Cada prueba usa una base en memoria, independiente de PostgreSQL.
+    motor = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(motor)
+    yield motor
+    motor.dispose()
+
+
+@pytest.fixture
+async def cliente(motor):
+    def sesion_de_prueba():
+        with Session(motor) as sesion:
+            yield sesion
+
+    app.dependency_overrides[obtener_sesion] = sesion_de_prueba
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://prueba") as cliente:
+            yield cliente
+    finally:
+        del app.dependency_overrides[obtener_sesion]
+
+
+def autorizacion(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+async def iniciar_sesion(cliente, correo: str, contrasena: str = CONTRASENA):
+    return await cliente.post("/api/sesiones", json={"correo": correo, "contrasena": contrasena})
+
+
+@pytest.fixture
+async def admin(cliente):
+    await cliente.post("/api/sesiones/administrador-inicial", json=ADMIN)
+    respuesta = await iniciar_sesion(cliente, ADMIN["correo"])
+    return autorizacion(respuesta.json()["access_token"])
+
+
+async def crear_usuario(cliente, admin, rol: str, cedula: str) -> dict[str, str]:
+    correo = f"{rol.lower()}@example.org"
+    await cliente.post("/api/usuarios", headers=admin, json={
+        "nombre_completo": f"{rol.title()} de Prueba", "cedula": cedula,
+        "correo": correo, "contrasena": CONTRASENA, "rol": rol,
+    })
+    respuesta = await iniciar_sesion(cliente, correo)
+    return autorizacion(respuesta.json()["access_token"])
+
+
+@pytest.fixture
+async def cajero(cliente, admin):
+    return await crear_usuario(cliente, admin, "CAJERO", "1700000002")
+
+
+@pytest.fixture
+async def producto(cliente, admin):
+    categoria = await cliente.post("/api/categorias", headers=admin, json={"nombre": "Lácteos"})
+    respuesta = await cliente.post("/api/productos", headers=admin, json={
+        "codigo_interno": "P01", "codigo_barras": "7861234567890", "nombre": "Leche",
+        "id_categoria": categoria.json()["id"], "costo_unitario": "0.80", "precio_venta": "1.10",
+        "unidad_medida": "unidad", "stock_minimo": 5, "es_perecible": True,
+    })
+    return respuesta.json()
