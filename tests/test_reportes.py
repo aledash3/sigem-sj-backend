@@ -98,7 +98,7 @@ def fuentes(motor, admin):
                costo_unitario NUMERIC(12,2), subtotal_linea NUMERIC(12,2))""",
             "CREATE TEMPORARY TABLE cliente (id_cliente INTEGER PRIMARY KEY, nombre_completo TEXT)",
             "CREATE TEMPORARY TABLE comprobante_sri (id_venta INTEGER PRIMARY KEY)",
-            "CREATE TEMPORARY TABLE proveedor (id_proveedor INTEGER PRIMARY KEY, razon_social TEXT)",
+            "CREATE TEMPORARY TABLE proveedor (id INTEGER PRIMARY KEY, razon_social TEXT)",
             "CREATE TEMPORARY TABLE compra_proveedor (id_proveedor INTEGER, fecha_compra DATE, monto_total NUMERIC(12,2))",
             "CREATE TEMPORARY TABLE lote_caducidad (id_producto INTEGER, fecha_caducidad DATE, cantidad_disponible NUMERIC(12,3))",
             """INSERT INTO venta VALUES
