@@ -212,14 +212,73 @@ async def test_pedido_invalido_y_proveedor_inactivo(
     assert (await cliente.get(f"{PEDIDOS}/999", headers=admin)).status_code == 404
 
 
+async def test_proveedor_correo_hasta_120_caracteres(cliente, admin):
+    correo_120 = "a" * 60 + "@" + "b" * 55 + ".com"
+    correo_121 = "a" * 61 + "@" + "b" * 55 + ".com"
+    assert len(correo_120) == 120 and len(correo_121) == 121
+
+    valido = await cliente.post(
+        PROVEEDORES, headers=admin, json=PROVEEDOR | {"correo": correo_120}
+    )
+    assert valido.status_code == 201, valido.text
+    assert valido.json()["correo"] == correo_120
+
+    largo = await cliente.post(
+        PROVEEDORES,
+        headers=admin,
+        json=PROVEEDOR | {"correo": correo_121, "ruc": "1790000000002"},
+    )
+    assert largo.status_code == 422
+    assert "correo" in largo.text
+
+    editado = await cliente.patch(
+        f"{PROVEEDORES}/{valido.json()['id']}",
+        headers=admin,
+        json={"correo": correo_121},
+    )
+    assert editado.status_code == 422
+
+
+async def test_compra_calcula_iva_al_15_por_ciento(cliente, admin, producto):
+    proveedor = await crear_proveedor(cliente, admin)
+    for item in (producto, await crear_producto(cliente, admin, "P02", "Yogur")):
+        respuesta = await cliente.patch(
+            f"/api/productos/{item['id']}", headers=admin, json={"tarifa_iva": "15"}
+        )
+        assert respuesta.status_code == 200, respuesta.text
+
+    datos = {
+        "id_proveedor": proveedor["id"],
+        "numero": "F-IVA-15",
+        "detalles": [detalle(producto, "2", "0.80")],
+    }
+    respuesta = await cliente.post(COMPRAS, headers=admin, json=datos)
+    assert respuesta.status_code == 201, respuesta.text
+    compra = respuesta.json()
+    assert Decimal(compra["subtotal"]) == Decimal("1.60")
+    assert Decimal(compra["valor_iva"]) == Decimal("0.24")
+    assert Decimal(compra["monto_total"]) == Decimal("1.84")
+
+    incoherente = datos | {"numero": "F-IVA-MAL", "valor_iva": "40.00"}
+    rechazada = await cliente.post(COMPRAS, headers=admin, json=incoherente)
+    assert rechazada.status_code == 422
+    assert "IVA" in rechazada.json()["detail"]
+
+    coherente = datos | {"numero": "F-IVA-BIEN", "valor_iva": "0.24"}
+    assert (await cliente.post(COMPRAS, headers=admin, json=coherente)).status_code == 201
+
+
 async def test_compra_pendiente_pago_y_duplicados(cliente, admin, producto):
     proveedor = await crear_proveedor(cliente, admin)
     yogur = await crear_producto(cliente, admin, "P02", "Yogur")
+    for item in (producto, yogur):
+        await cliente.patch(
+            f"/api/productos/{item['id']}", headers=admin, json={"tarifa_iva": "15"}
+        )
     datos = {
         "id_proveedor": proveedor["id"],
         "numero": "001-001-000000123",
         "fecha_compra": "2026-12-10",
-        "valor_iva": "0.50",
         "detalles": [
             detalle(producto, "2", "0.80"),
             detalle(yogur, "3", "1.00"),
@@ -230,8 +289,8 @@ async def test_compra_pendiente_pago_y_duplicados(cliente, admin, producto):
     assert respuesta.status_code == 201, respuesta.text
     compra = respuesta.json()
     assert Decimal(compra["subtotal"]) == Decimal("4.60")
-    assert Decimal(compra["valor_iva"]) == Decimal("0.50")
-    assert Decimal(compra["monto_total"]) == Decimal("5.10")
+    assert Decimal(compra["valor_iva"]) == Decimal("0.69")
+    assert Decimal(compra["monto_total"]) == Decimal("5.29")
     assert compra["estado_pago"] == "PENDIENTE"
     assert compra["estado_recepcion"] == "PENDIENTE"
     assert len(compra["detalles"]) == 2
