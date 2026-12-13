@@ -124,7 +124,9 @@ En Swagger, abre **Reportes** con sesión de administrador. Las ocho rutas son d
 | `clientes-frecuentes` | `desde`, `hasta`, `minimo_visitas` opcional | Clientes ordenados por monto, con visitas y última compra. |
 | `mensual` | `anio`, `mes` | Base imponible, IVA y total por comprobante, más compras por proveedor. |
 
-Por ejemplo, `GET /api/reportes/ventas?desde=2026-12-01&hasta=2026-12-31&formato=xlsx`. Las fechas incluyen ambos días en la zona de Guayaquil. Solo se suman ventas confirmadas. El costo usa el valor histórico del detalle. La utilidad se calcula restando ese costo de la base sin IVA.
+Por ejemplo, `GET /api/reportes/ventas?desde=2026-12-01&hasta=2026-12-31&formato=xlsx`. Las fechas incluyen ambos días en la zona de Guayaquil. El reporte suma el total de cada línea de venta confirmada con su descuento e IVA. La utilidad se calcula restando el costo histórico de la base sin IVA.
+
+En `cierres`, el subtotal de fiados coincide con el arqueo de Caja. Se excluyen los fiados anulados antes del cierre. Las anulaciones posteriores conservan el saldo del cierre original. En ambos casos se muestra la anulación por separado.
 
 ### Datos que necesita cada módulo
 
