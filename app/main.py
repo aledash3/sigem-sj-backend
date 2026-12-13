@@ -6,12 +6,16 @@ from fastapi.responses import JSONResponse
 
 from app.controllers import (
     categoria_controller,
+    comprobante_controller,
     parametro_controller,
     producto_controller,
+    promocion_controller,
     sesion_controller,
     usuario_controller,
+    venta_controller,
 )
 from app.database import Base, obtener_motor
+from app.models import comprobante_sri, promocion, venta  # noqa: F401  (tablas antes de create_all)
 from app.services.errores import ErrorNegocio
 
 
@@ -37,6 +41,9 @@ for controlador in (
     categoria_controller,
     producto_controller,
     parametro_controller,
+    venta_controller,
+    promocion_controller,
+    comprobante_controller,
 ):
     app.include_router(controlador.router)
 
@@ -49,7 +56,7 @@ async def error_de_negocio(request: Request, error: ErrorNegocio):
 @app.exception_handler(RequestValidationError)
 async def datos_invalidos(request: Request, error: RequestValidationError):
     fallo = error.errors()[0]
-    campo = fallo["loc"][-1]
+    campo = fallo["loc"][-1] if fallo["loc"] else "body"
     mensajes = {
         "missing": "Campo obligatorio",
         "string_too_short": "El texto no puede estar vacío",
@@ -62,6 +69,8 @@ async def datos_invalidos(request: Request, error: RequestValidationError):
         "decimal_max_places": "Demasiados decimales",
         "too_short": "Debe incluir al menos un elemento",
     }
+    if fallo["type"] == "value_error":  # validaciones entre campos (model_validator)
+        return JSONResponse(status_code=422, content={"detail": fallo["msg"].removeprefix("Value error, ")})
     mensaje = mensajes.get(fallo["type"], "Valor inválido")
     return JSONResponse(status_code=422, content={"detail": f"{campo}: {mensaje}"})
 
