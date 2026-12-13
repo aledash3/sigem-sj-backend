@@ -317,7 +317,7 @@ El equipo utilizó herramientas de IA generativa para desarrollar, revisar y pro
 | Patricio Proaño | Anthropic | Claude Code | Configuración | [#8](https://github.com/aledash3/sigem-sj-backend/pull/8) |
 | Antony Cajamarca | Anthropic | Claude | Ventas | [#14](https://github.com/aledash3/sigem-sj-backend/pull/14) |
 | Alan España | OpenAI | Codex | Proveedores | [#16](https://github.com/aledash3/sigem-sj-backend/pull/16) |
-| Alan España | OpenAI | Codex | Inventario | [#16](https://github.com/aledash3/sigem-sj-backend/pull/15) |
+| Alan España | OpenAI | Codex | Inventario | [#15](https://github.com/aledash3/sigem-sj-backend/pull/15) |
 | Hugo Saldarriaga | OpenAI | Codex | Clientes y fiados | [#17](https://github.com/aledash3/sigem-sj-backend/pull/17) |
 
 ### Alcance del uso de IA
