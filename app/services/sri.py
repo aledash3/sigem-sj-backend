@@ -20,8 +20,8 @@ from app.models.venta import EFECTIVO, Venta, ahora_ecuador
 CODIGO_FACTURA = "01"
 EMISION_NORMAL = "1"
 # Código de porcentaje de IVA de la ficha técnica del SRI (tabla 17).
-CODIGO_PORCENTAJE_IVA = {Decimal("0"): "0", Decimal("12"): "2", Decimal("14"): "3",
-                         Decimal("15"): "4", Decimal("5"): "5"}
+CODIGO_PORCENTAJE_IVA = {Decimal(0): "0", Decimal(12): "2", Decimal(14): "3",
+                         Decimal(15): "4", Decimal(5): "5"}
 # Formas de pago (tabla 24): 01 sin utilización del sistema financiero, 20 otros con utilización.
 FORMA_PAGO = {EFECTIVO: "01"}
 FORMA_PAGO_POR_DEFECTO = "20"
@@ -93,7 +93,7 @@ def _texto(padre: ET.Element, etiqueta: str, valor: object) -> ET.Element:
 
 
 def _codigo_iva(tarifa: Decimal) -> str:
-    return CODIGO_PORCENTAJE_IVA.get(tarifa.normalize() if tarifa else Decimal("0"), "4")
+    return CODIGO_PORCENTAJE_IVA.get(tarifa.normalize() if tarifa else Decimal(0), "4")
 
 
 def generar_xml_factura(venta: Venta, emisor: Emisor, comprador: Comprador, clave: str, secuencial: int) -> str:
@@ -117,7 +117,7 @@ def generar_xml_factura(venta: Venta, emisor: Emisor, comprador: Comprador, clav
 
     impuestos: dict[Decimal, list[Decimal]] = {}
     for detalle in venta.detalles:
-        acumulado = impuestos.setdefault(Decimal(detalle.tarifa_iva), [Decimal("0"), Decimal("0")])
+        acumulado = impuestos.setdefault(Decimal(detalle.tarifa_iva), [Decimal(0), Decimal(0)])
         acumulado[0] += detalle.base_imponible
         acumulado[1] += detalle.iva
     totales = ET.SubElement(info, "totalConImpuestos")

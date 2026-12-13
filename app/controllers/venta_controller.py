@@ -10,8 +10,14 @@ from app.dependencias import SoloAdministrador, requiere_roles
 from app.models.rol import ADMINISTRADOR, CAJERO
 from app.models.usuario import Usuario
 from app.schemas.error_schema import errores
-from app.schemas.venta_schema import (AnulacionEntrada, CarritoEntrada, CotizacionRespuesta, TotalesTurno,
-                                      VentaEntrada, VentaRespuesta)
+from app.schemas.venta_schema import (
+    AnulacionEntrada,
+    CarritoEntrada,
+    CotizacionRespuesta,
+    TotalesTurno,
+    VentaEntrada,
+    VentaRespuesta,
+)
 from app.services import venta_service
 
 router = APIRouter(prefix="/api/ventas", tags=["Ventas"])

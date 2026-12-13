@@ -15,15 +15,36 @@ from app.database import transaccion
 from app.models.comprobante_sri import ANULADO, PENDIENTE
 from app.models.producto import Producto
 from app.models.usuario import Usuario
-from app.models.venta import (ANULADA, CONFIRMADA, EFECTIVO, FACTURA, FIADO, TICKET, DetalleVenta, Venta,
-                              ahora_ecuador)
+from app.models.venta import (
+    ANULADA,
+    CONFIRMADA,
+    EFECTIVO,
+    FACTURA,
+    FIADO,
+    TICKET,
+    DetalleVenta,
+    Venta,
+    ahora_ecuador,
+)
 from app.repositories import producto_repository, venta_repository
-from app.schemas.venta_schema import CarritoEntrada, CotizacionRespuesta, LineaEntrada, TotalesTurno, VentaEntrada
+from app.schemas.venta_schema import (
+    CarritoEntrada,
+    CotizacionRespuesta,
+    LineaEntrada,
+    TotalesTurno,
+    VentaEntrada,
+)
 from app.services import bitacora_service, comprobante_service, promocion_service
 from app.services import venta_integraciones as integraciones
 from app.services.errores import Conflicto, ErrorNegocio, NoEncontrado
 from app.services.sri import Comprador
-from app.services.venta_calculo import CERO, LineaCalculada, calcular_linea, calcular_vuelto, totalizar
+from app.services.venta_calculo import (
+    CERO,
+    LineaCalculada,
+    calcular_linea,
+    calcular_vuelto,
+    totalizar,
+)
 
 
 def _agrupar(detalles: list[LineaEntrada]) -> dict[int, Decimal]:
@@ -130,6 +151,7 @@ def registrar(sesion: Session, datos: VentaEntrada, cajero: Usuario) -> tuple[Ve
                 monto_recibido=recibido,
                 vuelto=vuelto,
                 estado=CONFIRMADA,
+                subtotal=totales.subtotal_iva_0 + totales.subtotal_gravado,
                 **totales.__dict__,
                 detalles=[
                     DetalleVenta(
@@ -146,6 +168,8 @@ def registrar(sesion: Session, datos: VentaEntrada, cajero: Usuario) -> tuple[Ve
 
             for linea in lineas:
                 integraciones.descontar_stock(sesion, productos[linea.id_producto], linea.cantidad, venta.id, cajero)
+            integraciones.registrar_cobro_caja(sesion, datos.id_turno, cajero, venta.id,
+                                               totales.total, datos.medio_pago)
             if datos.medio_pago == FIADO:
                 integraciones.registrar_fiado(sesion, datos.id_cliente, venta.id, totales.total, cajero)
             if comprador:

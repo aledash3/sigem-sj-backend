@@ -6,10 +6,22 @@ from xml.etree import ElementTree as ET
 import pytest
 
 from app.services import sri
-from tests.test_venta import RUTA, queso, venta  # noqa: F401  (fixture reutilizado)
+from tests.apoyo_ventas import RUTA, abrir_turno, crear_producto, poner_stock, venta
 
 pytestmark = pytest.mark.anyio
 COMPRADOR = {"identificacion": "1712345678", "razon_social": "Cliente de Prueba", "correo": "cliente@example.org"}
+
+
+@pytest.fixture(autouse=True)
+async def turno(cliente, cajero):
+    return await abrir_turno(cliente, cajero)
+
+
+@pytest.fixture
+async def queso(cliente, admin, motor):
+    producto = await crear_producto(cliente, admin, "Q01", "6.70", "15", "Queso")
+    poner_stock(motor, producto["id"], 10)
+    return producto
 
 
 @pytest.fixture

@@ -19,7 +19,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 CENTAVO = Decimal("0.01")
 CERO = Decimal("0.00")
-CIEN = Decimal("100")
+CIEN = Decimal(100)
 
 
 def redondear(valor: Decimal) -> Decimal:

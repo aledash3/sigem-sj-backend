@@ -17,7 +17,7 @@ class Promocion(Base):
     id_producto: Mapped[int | None] = mapped_column(ForeignKey("producto.id"))
     id_categoria: Mapped[int | None] = mapped_column(ForeignKey("categoria.id"))
     porcentaje: Mapped[Decimal] = mapped_column(Numeric(5, 2))
-    cantidad_minima: Mapped[Decimal] = mapped_column(Numeric(12, 3), default=Decimal("1"))
+    cantidad_minima: Mapped[Decimal] = mapped_column(Numeric(12, 3), default=Decimal(1))
     fecha_inicio: Mapped[date] = mapped_column(Date)
     fecha_fin: Mapped[date] = mapped_column(Date)
     activa: Mapped[bool] = mapped_column(default=True)

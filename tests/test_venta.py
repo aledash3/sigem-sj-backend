@@ -3,47 +3,19 @@
 from decimal import Decimal
 
 import pytest
-from sqlalchemy.orm import Session
 
-from app.models.producto import Producto
 from app.services import venta_integraciones
 from app.services.errores import Conflicto
-from tests.conftest import crear_usuario
+from tests.apoyo_ventas import RUTA, abrir_turno, crear_producto, poner_stock, stock, venta
+from tests.conftest import CONTRASENA, autorizacion, crear_usuario, iniciar_sesion
 
 pytestmark = pytest.mark.anyio
-RUTA = "/api/ventas"
 
 
-def poner_stock(motor, id_producto: int, cantidad) -> None:
-    """Mientras no exista Inventario (#3), las pruebas cargan el stock directamente."""
-    with Session(motor) as sesion:
-        sesion.get(Producto, id_producto).stock_actual = Decimal(cantidad)
-        sesion.commit()
-
-
-def stock(motor, id_producto: int) -> Decimal:
-    with Session(motor) as sesion:
-        return sesion.get(Producto, id_producto).stock_actual
-
-
-async def crear_producto(cliente, admin, codigo: str, precio: str, tarifa: str = "0", nombre: str | None = None):
-    categorias = (await cliente.get("/api/categorias", headers=admin)).json()
-    id_categoria = categorias[0]["id"] if categorias else (
-        await cliente.post("/api/categorias", headers=admin, json={"nombre": "General"})).json()["id"]
-    respuesta = await cliente.post("/api/productos", headers=admin, json={
-        "codigo_interno": codigo, "nombre": nombre or f"Producto {codigo}", "id_categoria": id_categoria,
-        "precio_venta": precio, "costo_unitario": "1.00", "unidad_medida": "unidad", "tarifa_iva": tarifa,
-    })
-    assert respuesta.status_code == 201, respuesta.text
-    return respuesta.json()
-
-
-def venta(id_origen: str, detalles, medio="EFECTIVO", recibido="20.00", **extra):
-    datos = {"id_origen": id_origen, "id_turno": 1, "medio_pago": medio,
-             "detalles": [{"id_producto": i, "cantidad": c} for i, c in detalles], **extra}
-    if recibido is not None:
-        datos["monto_recibido"] = recibido
-    return datos
+@pytest.fixture(autouse=True)
+async def turno(cliente, cajero):
+    """Caja (#5) exige un turno abierto del cajero; es el turno 1 de cada prueba."""
+    return await abrir_turno(cliente, cajero)
 
 
 @pytest.fixture
@@ -192,12 +164,37 @@ async def test_fiado_provisional_se_rechaza(cliente, cajero, queso):
     assert respuesta.status_code == 409 and "#6" in respuesta.json()["detail"]
 
 
-async def test_turno_invalido(cliente, cajero, motor, queso, monkeypatch):
-    def turno_cerrado(sesion, id_turno, usuario):
-        raise Conflicto("El turno está cerrado.")
+# --- Caja (#5) --------------------------------------------------------------------------------
 
-    monkeypatch.setattr(venta_integraciones, "validar_turno", turno_cerrado)
-    assert (await cliente.post(RUTA, headers=cajero, json=venta("v-1", [(queso["id"], 1)]))).status_code == 409
+async def test_venta_queda_en_el_turno_de_caja(cliente, cajero, queso, turno):
+    await cliente.post(RUTA, headers=cajero, json=venta("cj-1", [(queso["id"], 2)]))
+    await cliente.post(RUTA, headers=cajero, json=venta("cj-2", [(queso["id"], 1)], medio="TRANSFERENCIA",
+                                                         recibido=None, referencia_pago="BP-1",
+                                                         pago_verificado=True))
+    await cliente.post(RUTA, headers=cajero, json=venta("cj-1", [(queso["id"], 2)]))  # reenvío
+    resumen = (await cliente.get(f"/api/caja/turnos/{turno['id']}", headers=cajero)).json()
+    assert Decimal(resumen["ventas_efectivo"]) == Decimal("13.40")  # el vuelto no entra en caja
+    assert Decimal(resumen["ventas_transferencia"]) == Decimal("6.70")  # no suma efectivo
+    assert Decimal(resumen["efectivo_esperado"]) == Decimal("63.40")
+
+
+async def test_turno_cerrado_no_admite_ventas(cliente, cajero, motor, queso, turno):
+    cierre = await cliente.post(f"/api/caja/turnos/{turno['id']}/cierre", headers=cajero,
+                                json={"efectivo_contado": "50.00", "transferencias_verificadas": "0.00"})
+    assert cierre.status_code == 200, cierre.text
+    respuesta = await cliente.post(RUTA, headers=cajero, json=venta("cj-3", [(queso["id"], 1)]))
+    assert respuesta.status_code == 409
+    assert stock(motor, queso["id"]) == 10
+
+
+async def test_turno_de_otro_cajero_o_inexistente(cliente, admin, motor, queso):
+    await cliente.post("/api/usuarios", headers=admin, json={
+        "nombre_completo": "Otro Cajero", "cedula": "1700000004", "correo": "otro@example.org",
+        "contrasena": CONTRASENA, "rol": "CAJERO"})
+    otro = autorizacion((await iniciar_sesion(cliente, "otro@example.org")).json()["access_token"])
+    assert (await cliente.post(RUTA, headers=otro, json=venta("cj-4", [(queso["id"], 1)]))).status_code == 403
+    datos = {**venta("cj-5", [(queso["id"], 1)]), "id_turno": 99}
+    assert (await cliente.post(RUTA, headers=otro, json=datos)).status_code == 404
     assert stock(motor, queso["id"]) == 10
 
 
@@ -316,3 +313,5 @@ async def test_caso_comun_tres_unidades_de_diez_dolares(cliente, admin, cajero, 
     assert stock(motor, producto["id"]) == 7
     totales = (await cliente.get(f"{RUTA}/turnos/1/totales", headers=cajero)).json()
     assert Decimal(totales["por_medio_pago"]["EFECTIVO"]) == Decimal("30.00")
+    resumen = (await cliente.get("/api/caja/turnos/1", headers=cajero)).json()
+    assert Decimal(resumen["efectivo_esperado"]) == Decimal("80.00")  # $50 iniciales + $30

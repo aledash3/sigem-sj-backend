@@ -8,7 +8,7 @@ Cada función tiene por ahora una versión PROVISIONAL. Al integrar su módulo, 
 reemplaza el cuerpo para que llame a su servicio y mantiene la firma:
 
 - Alan (#3): ``descontar_stock`` y ``restituir_stock``, con lotes FEFO y kardex.
-- David (#5): ``validar_turno``, con el turno abierto del cajero.
+- David (#5): YA INTEGRADO. ``validar_turno`` y ``registrar_cobro_caja`` usan ``caja_service``.
 - Hugo (#6): ``registrar_fiado``, ``revertir_fiado`` y ``datos_facturacion``.
 """
 
@@ -19,15 +19,27 @@ from sqlalchemy.orm import Session
 
 from app.models.producto import Producto
 from app.models.usuario import Usuario
+from app.services import caja_service
 from app.services.errores import Conflicto, NoEncontrado
 from app.services.sri import Comprador
 
 
 def validar_turno(sesion: Session, id_turno: int, usuario: Usuario) -> None:
-    """Debe lanzar Conflicto si el turno no existe, está cerrado o no pertenece al cajero.
+    """Caja (#5): 404 si el turno no existe, 403 si no es del cajero y 409 si está cerrado.
 
-    PROVISIONAL (#5): mientras no exista TurnoCaja se acepta cualquier turno.
+    Se valida antes de bloquear productos para responder rápido con el motivo correcto.
     """
+    caja_service._turno(sesion, id_turno, usuario, escribir=True)
+
+
+def registrar_cobro_caja(sesion: Session, id_turno: int, usuario: Usuario, id_venta: int,
+                         monto: Decimal, medio_pago: str) -> None:
+    """Caja (#5): movimiento VENTA por el total cobrado (sin el vuelto), en la misma transacción.
+
+    Una venta con total 0 (promoción del 100 %) no mueve dinero y no se registra en caja.
+    """
+    if monto > 0:
+        caja_service.registrar_venta(sesion, id_turno, usuario, id_venta, monto, medio_pago)
 
 
 def bloquear_productos(sesion: Session, ids: list[int]) -> dict[int, Producto]:

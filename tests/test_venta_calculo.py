@@ -11,7 +11,7 @@ from app.services.venta_calculo import calcular_linea, calcular_vuelto, redondea
 
 def linea(precio, cantidad, tarifa="0", descuento="0", id_producto=1):
     return calcular_linea(id_producto=id_producto, nombre_producto="X", cantidad=Decimal(cantidad),
-                          precio_unitario=Decimal(precio), costo_unitario=Decimal("1"),
+                          precio_unitario=Decimal(precio), costo_unitario=Decimal(1),
                           tarifa_iva=Decimal(tarifa), porcentaje_descuento=Decimal(descuento))
 
 
@@ -48,8 +48,8 @@ def test_cantidad_invalida():
 
 
 def test_vuelto():
-    assert calcular_vuelto(Decimal("13.40"), Decimal("20")) == Decimal("6.60")
-    assert calcular_vuelto(Decimal("5"), Decimal("5")) == 0
+    assert calcular_vuelto(Decimal("13.40"), Decimal(20)) == Decimal("6.60")
+    assert calcular_vuelto(Decimal(5), Decimal(5)) == 0
     with pytest.raises(ValueError):
         calcular_vuelto(Decimal("13.40"), Decimal("13.39"))
 

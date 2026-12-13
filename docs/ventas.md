@@ -1,6 +1,6 @@
 # Módulo de Ventas (issue #4)
 
-RF-VEN-01 a RF-VEN-13. Responsable: Antony Cajamarca. Rama: `feat/ventas`, basada en `feat/configuracion` (#1) porque usa su Producto, sus usuarios y sus permisos.
+RF-VEN-01 a RF-VEN-13. Responsable: Antony Cajamarca. Rama: `feat/ventas`, integrada con `desarrollo` (Configuración #1, Caja #5 y Reportes #7 ya incluidos).
 
 ## Rutas
 
@@ -22,13 +22,15 @@ RF-VEN-01 a RF-VEN-13. Responsable: Antony Cajamarca. Rama: `feat/ventas`, basad
 3. **Idempotencia (DA-01).** `id_origen` es único. Si llega un reenvío con el mismo contenido, se devuelve la venta original. Si el contenido cambia, se responde 409.
 4. **Concurrencia.** Las filas de producto se bloquean (`FOR UPDATE OF producto`, en orden de ID) antes de descontar. El secuencial de factura se bloquea en `parametro_sistema` y además lo protege el índice único `uq_comprobante_numero`.
 5. **El SRI va aparte (DA-05).** La factura se crea PENDIENTE en la misma transacción que la venta. El envío ocurre después del cobro. Si falla, queda PENDIENTE y el reintento usa la misma clave y el mismo número.
-6. **El costo no se expone.** `DetalleVenta.costo_unitario` se guarda para Reportes, pero ninguna respuesta de Ventas lo devuelve.
+6. **Caja (#5) integrada.** Cada venta exige el turno ABIERTO del propio cajero (404, 403 o 409) y registra en la misma transacción un movimiento `VENTA` por el total cobrado, sin el vuelto, con `caja_service.registrar_venta`.
+7. **Columnas de la SDD para Reportes (#7).** `venta.subtotal` (base sin IVA), `venta.valor_iva`, `detalle_venta.subtotal_linea` (base sin IVA de la línea) y `costo_unitario`. Las anuladas tienen `estado = 'ANULADA'`.
+8. **El costo no se expone.** `DetalleVenta.costo_unitario` se guarda para Reportes, pero ninguna respuesta de Ventas lo devuelve.
 
 ## Qué reemplaza cada compañero en `venta_integraciones.py`
 
 | Función | Responsable | Versión provisional actual |
 | --- | --- | --- |
-| `validar_turno` | David (#5) | Acepta cualquier turno |
+| `validar_turno`, `registrar_cobro_caja` | David (#5) | **Integrado** con `caja_service` |
 | `descontar_stock`, `restituir_stock` | Alan (#3) | Modifica `stock_actual` directamente, sin lotes ni kardex |
 | `registrar_fiado`, `revertir_fiado` | Hugo (#6) | Rechaza el fiado con 409 |
 | `datos_facturacion` | Hugo (#6) | 404: por ahora se envía `cliente_factura` en la venta |
@@ -43,4 +45,6 @@ Al integrar, se mantiene la firma y se cambia solo el cuerpo. Las pruebas de `te
 
 - **SRI simulado.** `sri.enviar` autoriza siempre y marca `simulado=true`. Falta lo siguiente: firma XAdES-BES con el certificado .p12, validación contra el XSD oficial y el cliente SOAP de recepción y autorización.
 - La anulación de una factura ya AUTORIZADA requiere una nota de crédito (fuera del alcance de esta versión). Una factura PENDIENTE pasa a ANULADO.
-- `id_turno` e `id_cliente` todavía no son claves foráneas: lo serán cuando existan `turno_caja` y `cliente`.
+- `id_cliente` todavía no es clave foránea: lo será cuando exista la tabla `cliente` (#6).
+- **Anulación y caja:** anular no descuenta el movimiento `VENTA` del turno. Reportes muestra la anulación aparte en el cierre. Hay que acordar con David si la devolución en efectivo debe registrarse como egreso del turno.
+- Las pruebas de Reportes crean tablas simuladas de ventas; ahora retiran antes las reales en su base aislada. Conviene que pasen a usar las tablas reales.

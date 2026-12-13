@@ -11,7 +11,7 @@ class PromocionEntrada(BaseModel):
     id_producto: int | None = Field(default=None, gt=0, examples=[1])
     id_categoria: int | None = Field(default=None, gt=0)
     porcentaje: Decimal = Field(gt=0, le=100, max_digits=5, decimal_places=2, examples=["10"])
-    cantidad_minima: Decimal = Field(default=Decimal("1"), gt=0, max_digits=12, decimal_places=3)
+    cantidad_minima: Decimal = Field(default=Decimal(1), gt=0, max_digits=12, decimal_places=3)
     fecha_inicio: date = Field(examples=["2026-12-01"])
     fecha_fin: date = Field(examples=["2026-12-31"])
 
