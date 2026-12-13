@@ -46,7 +46,7 @@ flowchart TB
 | [Repositorio](../app/repositories/categoria_repository.py) | Buscar y guardar la categoría mediante SQLAlchemy. |
 | [Modelo](../app/models/categoria.py) | Representar la tabla y sus restricciones. |
 
-La búsqueda de clientes es una excepción al recorrido habitual. El [controlador de Clientes](../app/controllers/cliente_controller.py) consulta directamente el repositorio en `GET /api/clientes`.
+En [Clientes](../app/controllers/cliente_controller.py), `GET /api/clientes` permite buscar por nombre o por el inicio de la identificación. El [repositorio](../app/repositories/cliente_repository.py) ordena las coincidencias por nombre e identificador y devuelve hasta 100 resultados.
 
 ## Secuencia de una venta
 

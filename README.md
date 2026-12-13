@@ -97,8 +97,8 @@ La [ejecución de referencia](https://github.com/aledash3/sigem-sj-backend/actio
 
 | Integrante | Responsabilidad | GitHub |
 | --- | --- | --- |
-| David Cruz | Caja, Reportes, dependencias e integración continua | [@aledash3](https://github.com/aledash3) |
 | Antony Cajamarca | Ventas | [@AntonyCajamarca](https://github.com/AntonyCajamarca) |
+| David Cruz | Caja, Reportes, dependencias e integración continua | [@aledash3](https://github.com/aledash3) |
 | Alan España | Proveedores e Inventario | [@alanmartin-dev](https://github.com/alanmartin-dev) |
 | Patricio Proaño | Configuración | [@Istinger](https://github.com/Istinger) |
 | Hugo Saldarriaga | Clientes y fiados | [@ImEcuadorian](https://github.com/ImEcuadorian) |

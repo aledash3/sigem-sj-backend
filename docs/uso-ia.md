@@ -8,10 +8,10 @@ El Grupo 01 utilizó herramientas de IA generativa para preparar código, docume
 
 | Integrante | Empresa | Herramienta | Actividad y revisión |
 | --- | --- | --- | --- |
-| David Cruz | OpenAI | Codex | Inicialización del repositorio, [CI](https://github.com/aledash3/sigem-sj-backend/pull/9), [dependencias](https://github.com/aledash3/sigem-sj-backend/pull/10), [Caja](https://github.com/aledash3/sigem-sj-backend/pull/11), [Reportes](https://github.com/aledash3/sigem-sj-backend/pull/12), [conciliación de importes](https://github.com/aledash3/sigem-sj-backend/pull/18) y [documentación](https://github.com/aledash3/sigem-sj-backend/pull/13). |
-| Patricio Proaño | Anthropic | Claude Code | Correcciones de la revisión de [Configuración](https://github.com/aledash3/sigem-sj-backend/pull/8). |
 | Antony Cajamarca | Anthropic | Claude | Desarrollo y revisión de [Ventas](https://github.com/aledash3/sigem-sj-backend/pull/14), promociones, cobros, anulaciones y facturación simulada. |
+| David Cruz | OpenAI | Codex | Inicialización del repositorio, [CI](https://github.com/aledash3/sigem-sj-backend/pull/9), [dependencias](https://github.com/aledash3/sigem-sj-backend/pull/10), [Caja](https://github.com/aledash3/sigem-sj-backend/pull/11), [Reportes](https://github.com/aledash3/sigem-sj-backend/pull/12), [conciliación de importes](https://github.com/aledash3/sigem-sj-backend/pull/18) y [documentación](https://github.com/aledash3/sigem-sj-backend/pull/13). |
 | Alan España | OpenAI | Codex | Análisis de observaciones y propuestas de cambios y pruebas para [Proveedores](https://github.com/aledash3/sigem-sj-backend/pull/15) e [Inventario](https://github.com/aledash3/sigem-sj-backend/pull/16). |
+| Patricio Proaño | Anthropic | Claude Code | Correcciones de la revisión de [Configuración](https://github.com/aledash3/sigem-sj-backend/pull/8). |
 | Hugo Saldarriaga | OpenAI | Codex | [Clientes y fiados](https://github.com/aledash3/sigem-sj-backend/pull/17), abonos, integración con Ventas y Caja, pruebas y ajustes de CI. |
 
 ## Revisión crítica y evidencias
