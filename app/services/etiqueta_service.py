@@ -1,8 +1,9 @@
-"""Etiquetas de góndola: nombre, precio final con IVA y código de barras (RF-INV-06)."""
+"""Etiquetas de góndola: nombre, precio final con IVA y código de barras (RF-INV-08)."""
 
 from html import escape
 from io import BytesIO
 
+from reportlab.graphics.barcode import code128, createBarcodeDrawing
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import A4
@@ -23,14 +24,44 @@ FUENTE = ParagraphStyle(
 )
 
 
-def _celda(etiqueta: EtiquetaRespuesta) -> Paragraph:
+def _ean13_valido(codigo: str) -> bool:
+    """El código de barras externo solo se valida como 13 dígitos; no siempre es EAN-13."""
+    if len(codigo) != 13 or not codigo.isdigit():
+        return False
+    suma = sum(
+        int(digito) * (1 if posicion % 2 == 0 else 3)
+        for posicion, digito in enumerate(codigo[:12])
+    )
+    return (10 - suma % 10) % 10 == int(codigo[12])
+
+
+def _codigo_barras(codigo: str):
+    """EAN-13 escaneable cuando es válido; Code128 como respaldo para códigos externos."""
+    if _ean13_valido(codigo):
+        return createBarcodeDrawing(
+            "EAN13",
+            value=codigo,
+            barHeight=9 * mm,
+            barWidth=0.30 * mm,
+            humanReadable=True,
+            fontSize=6,
+        )
+    return code128.Code128(
+        codigo,
+        barHeight=9 * mm,
+        barWidth=0.30 * mm,
+        humanReadable=True,
+        fontSize=6,
+    )
+
+
+def _celda(etiqueta: EtiquetaRespuesta) -> list:
     contenido = (
         f"<b>{escape(etiqueta.nombre)}</b><br/>"
         f'<font size="14" color="#006D63"><b>${etiqueta.precio:.2f}</b></font><br/>'
-        f'<font size="6">IVA incluido</font><br/>'
-        f'<font name="Courier">{escape(etiqueta.codigo_barras)}</font>'
+        f'<font size="6">IVA incluido</font>'
     )
-    return Paragraph(contenido, FUENTE)
+    return [Paragraph(contenido, FUENTE), _codigo_barras(etiqueta.codigo_barras)]
 
 
 def pdf(etiquetas: list[EtiquetaRespuesta]) -> bytes:
@@ -56,7 +87,7 @@ def pdf(etiquetas: list[EtiquetaRespuesta]) -> bytes:
     for fila in filas:
         fila.extend([""] * (COLUMNAS - len(fila)))
     tabla = Table(filas, colWidths=[documento.width / COLUMNAS] * COLUMNAS,
-                  rowHeights=[24 * mm] * len(filas))
+                  rowHeights=[36 * mm] * len(filas))
     tabla.setStyle(
         TableStyle(
             [

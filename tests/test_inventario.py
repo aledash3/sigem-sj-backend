@@ -3,13 +3,15 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 import pytest
+from reportlab.graphics.barcode.code128 import Code128
+from reportlab.graphics.shapes import Drawing
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.inventario import MovimientoInventario
 from app.models.usuario import Usuario
-from app.services import inventario_service
-from app.services.errores import Conflicto
+from app.services import etiqueta_service, inventario_service
+from app.services.errores import Conflicto, NoEncontrado
 
 pytestmark = pytest.mark.anyio
 
@@ -293,6 +295,58 @@ async def test_recepcion_pedido_y_doble_ingreso(cliente, admin, producto):
     assert await stock(cliente, admin, producto["id"]) == 3
 
 
+async def test_recepcion_pedido_sincroniza_factura_sin_duplicar_stock(
+    cliente, admin, producto
+):
+    proveedor = await crear_proveedor(cliente, admin)
+    pedido = await crear_pedido(cliente, admin, proveedor["id"], producto, "3")
+    compra = await crear_compra(
+        cliente,
+        admin,
+        proveedor["id"],
+        producto,
+        "3",
+        "F-SINCRONIZA",
+        id_pedido=pedido["id"],
+    )
+    assert compra["estado_recepcion"] == "PENDIENTE"
+
+    recibido = await cliente.post(
+        f"{RUTA}/recepciones",
+        headers=admin,
+        json={
+            "id_pedido": pedido["id"],
+            "caducidades": [caducidad(producto, 15)],
+        },
+    )
+    assert recibido.status_code == 201, recibido.text
+    assert await stock(cliente, admin, producto["id"]) == 3
+
+    factura = await cliente.get(f"/api/compras/{compra['id']}", headers=admin)
+    assert factura.json()["estado_recepcion"] == "RECIBIDA"
+
+    repetida = await cliente.post(
+        f"{RUTA}/recepciones",
+        headers=admin,
+        json={
+            "id_compra": compra["id"],
+            "caducidades": [caducidad(producto, 15)],
+        },
+    )
+    assert repetida.status_code == 409
+    assert await stock(cliente, admin, producto["id"]) == 3
+
+
+async def test_codigo_barras_ean13_y_respaldo_code128():
+    ean = inventario_service._generar_ean13(7)
+    assert etiqueta_service._ean13_valido(ean) is True
+    assert etiqueta_service._ean13_valido("1234567890123") is False
+    assert isinstance(etiqueta_service._codigo_barras(ean), Drawing)
+    respaldo = etiqueta_service._codigo_barras("1234567890123")
+    assert isinstance(respaldo, Code128)
+    assert respaldo.value == "1234567890123"
+
+
 async def test_aceptacion_fefo_sin_stock_negativo_y_reintegro(
     cliente, admin, motor, producto
 ):
@@ -351,14 +405,22 @@ async def test_aceptacion_fefo_sin_stock_negativo_y_reintegro(
     assert Decimal(salida["saldo"]) == 18
     assert salida["referencia"] == "VENTA-1"
 
+    lotes_por_codigo = {lote["codigo_lote"]: lote for lote in lotes}
     with Session(motor) as sesion, sesion.begin():
         usuario = sesion.scalar(
             select(Usuario).where(Usuario.correo == "admin@example.org")
         )
         movimiento = inventario_service.reintegrar(
-            sesion, producto["id"], Decimal(12), usuario, "ANULACION-1"
+            sesion, producto["id"], Decimal(12), usuario, "VENTA-1"
         )
         assert movimiento.tipo == "REINTEGRO"
+        assert [
+            (item["id_lote"], Decimal(item["cantidad"]))
+            for item in movimiento.detalle_lotes
+        ] == [
+            (lotes_por_codigo["PRONTO"]["id"], Decimal(10)),
+            (lotes_por_codigo["TARDE"]["id"], Decimal(2)),
+        ]
 
     assert await stock(cliente, admin, producto["id"]) == 30
     lotes = (
@@ -368,15 +430,20 @@ async def test_aceptacion_fefo_sin_stock_negativo_y_reintegro(
             params={"id_producto": producto["id"], "solo_disponibles": True},
         )
     ).json()
-    generico = next(lote for lote in lotes if lote["codigo_lote"] == f"REINTEGRO-{producto['id']}")
-    assert Decimal(generico["cantidad_disponible"]) == 12
-    assert generico["fecha_caducidad"] is None
+    disponibles = {lote["codigo_lote"]: lote for lote in lotes}
+    assert Decimal(disponibles["PRONTO"]["cantidad_disponible"]) == 10
+    assert Decimal(disponibles["TARDE"]["cantidad_disponible"]) == 20
+    assert disponibles["PRONTO"]["fecha_caducidad"] == str(HOY + timedelta(days=5))
+    assert disponibles["TARDE"]["fecha_caducidad"] == str(HOY + timedelta(days=30))
+    assert f"REINTEGRO-{producto['id']}" not in disponibles
 
     kardex = (await cliente.get(f"{RUTA}/kardex", headers=admin)).json()
     assert kardex[0]["tipo"] == "REINTEGRO"
     assert Decimal(kardex[0]["cantidad"]) == 12
+    assert len(kardex[0]["detalle_lotes"]) == 2
+    assert len(kardex[1]["detalle_lotes"]) == 2
 
-    tardio = next(lote for lote in lotes if lote["codigo_lote"] == "TARDE")
+    tardio = disponibles["TARDE"]
     with Session(motor) as sesion, sesion.begin():
         usuario = sesion.scalar(
             select(Usuario).where(Usuario.correo == "admin@example.org")
@@ -390,6 +457,19 @@ async def test_aceptacion_fefo_sin_stock_negativo_y_reintegro(
             id_lote=tardio["id"],
         )
     assert await stock(cliente, admin, producto["id"]) == 31
+
+    with Session(motor) as sesion, sesion.begin():
+        usuario = sesion.scalar(
+            select(Usuario).where(Usuario.correo == "admin@example.org")
+        )
+        with pytest.raises(NoEncontrado):
+            inventario_service.reintegrar(
+                sesion,
+                producto["id"],
+                Decimal(1),
+                usuario,
+                id_movimiento=99999,
+            )
 
     with Session(motor) as sesion:
         registro = sesion.get(MovimientoInventario, kardex[0]["id"])
@@ -620,7 +700,7 @@ async def test_codigos_barras_y_etiquetas(cliente, admin, cajero, bodeguero, pro
     pdf = await cliente.post(
         f"{RUTA}/etiquetas/pdf",
         headers=admin,
-        json={"id_productos": [nuevo["id"]], "copias": 1},
+        json={"id_productos": [nuevo["id"], otro["id"]], "copias": 1},
     )
     assert pdf.status_code == 201
     assert pdf.headers["content-type"].startswith("application/pdf")

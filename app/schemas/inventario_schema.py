@@ -44,6 +44,11 @@ class LoteRespuesta(BaseModel):
     fecha_caducidad: date | None
 
 
+class LoteMovimiento(BaseModel):
+    id_lote: int
+    cantidad: Decimal
+
+
 class MovimientoRespuesta(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -58,6 +63,7 @@ class MovimientoRespuesta(BaseModel):
     saldo: Decimal
     motivo: str | None
     referencia: str | None
+    detalle_lotes: list[LoteMovimiento] | None = None
     fecha_hora: datetime
 
 
@@ -91,7 +97,7 @@ class RecepcionRespuesta(BaseModel):
 
 
 class AjusteEntrada(Entrada):
-    """RF-INV-03: todo ajuste exige motivo y queda firmado por quien lo autoriza."""
+    """RF-INV-04: todo ajuste exige motivo y queda firmado por quien lo autoriza."""
 
     id_producto: int = Field(gt=0, examples=[1])
     tipo: Literal["ENTRADA", "SALIDA"]
@@ -140,7 +146,7 @@ class CodigoBarrasEntrada(Entrada):
     codigo: str | None = Field(
         default=None,
         pattern=r"^\d{13}$",
-        examples=["2000000000017"],
+        examples=["2000000000015"],
         description="Si se omite, el servidor genera un EAN-13 interno.",
     )
     regenerar: bool = Field(

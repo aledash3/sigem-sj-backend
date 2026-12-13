@@ -54,6 +54,7 @@ def _movimiento(
     motivo: str | None = None,
     referencia: str | None = None,
     id_lote: int | None = None,
+    usados: list[tuple[LoteCaducidad, Decimal]] | None = None,
 ) -> MovimientoInventario:
     movimiento = MovimientoInventario(
         id_producto=producto.id,
@@ -64,6 +65,14 @@ def _movimiento(
         saldo=saldo,
         motivo=motivo,
         referencia=referencia,
+        detalle_lotes=(
+            [
+                {"id_lote": lote.id, "cantidad": str(cantidad_lote)}
+                for lote, cantidad_lote in usados
+            ]
+            if usados
+            else None
+        ),
     )
     movimiento_repository.guardar(sesion, movimiento)
     return movimiento
@@ -259,14 +268,20 @@ def _marcar_recibido(sesion: Session, origen: str, id_documento: int) -> None:
         pedido = pedido_repository.buscar_por_id(
             sesion, compra.id_pedido, bloquear=True
         )
+        id_pedido = compra.id_pedido
     else:
         pedido = pedido_repository.buscar_por_id(
             sesion, id_documento, bloquear=True
         )
+        id_pedido = id_documento
     if pedido is None or pedido.estado == "CANCELADO":
         raise Conflicto("No se puede recibir un pedido cancelado o inexistente.")
     pedido.estado = "RECIBIDO"
     pedido.estado_recepcion = "RECIBIDA"
+    # La recepción es única: todas las facturas del pedido quedan RECIBIDAS y
+    # no vuelven a sumar stock.
+    for compra_pedido in compra_repository.listar_por_pedido(sesion, id_pedido):
+        compra_pedido.estado_recepcion = "RECIBIDA"
 
 
 def consumir(
@@ -296,7 +311,57 @@ def consumir(
         producto.stock_actual,
         referencia=referencia,
         id_lote=_lote_unico(usados),
+        usados=usados,
     )
+
+
+def _lote_generico(
+    sesion: Session, producto: Producto, cantidad: Decimal
+) -> LoteCaducidad:
+    codigo = f"REINTEGRO-{producto.id}"
+    lote = lote_repository.buscar_por_codigo(sesion, producto.id, codigo)
+    if lote is None:
+        lote = LoteCaducidad(
+            id_producto=producto.id,
+            codigo_lote=codigo,
+            cantidad_inicial=cantidad,
+            cantidad_disponible=cantidad,
+            costo_unitario=producto.costo_unitario,
+            fecha_ingreso=_hoy_ecuador(),
+            fecha_caducidad=None,
+        )
+        lote_repository.guardar(sesion, lote)
+    else:
+        lote.cantidad_inicial += cantidad
+        lote.cantidad_disponible += cantidad
+    return lote
+
+
+def _devolver_a_lotes(
+    sesion: Session,
+    producto: Producto,
+    cantidad: Decimal,
+    movimiento: MovimientoInventario,
+) -> list[tuple[LoteCaducidad, Decimal]]:
+    """Devuelve a cada lote original lo que salió de él, conservando su caducidad."""
+    restante = cantidad
+    devueltos: list[tuple[LoteCaducidad, Decimal]] = []
+    for item in movimiento.detalle_lotes or []:
+        if restante <= 0:
+            break
+        lote = lote_repository.buscar_por_id(
+            sesion, int(item["id_lote"]), bloquear=True
+        )
+        if lote is None or lote.id_producto != producto.id:
+            continue
+        devolver = min(Decimal(str(item["cantidad"])), restante)
+        lote.cantidad_inicial += devolver
+        lote.cantidad_disponible += devolver
+        restante -= devolver
+        devueltos.append((lote, devolver))
+    if restante > 0:
+        devueltos.append((_lote_generico(sesion, producto, restante), restante))
+    return devueltos
 
 
 def reintegrar(
@@ -306,8 +371,9 @@ def reintegrar(
     actor: Usuario,
     referencia: str | None = None,
     id_lote: int | None = None,
+    id_movimiento: int | None = None,
 ) -> MovimientoInventario:
-    """Contrato para Ventas al anular: devuelve unidades a un lote o al genérico."""
+    """Contrato para Ventas al anular: devuelve cada cantidad a su lote de origen."""
     if cantidad <= 0:
         raise ErrorNegocio("La cantidad de reintegro debe ser mayor que cero.")
     producto = _producto(sesion, id_producto)
@@ -317,23 +383,25 @@ def reintegrar(
             raise NoEncontrado("El lote no existe para ese producto.")
         lote.cantidad_inicial += cantidad
         lote.cantidad_disponible += cantidad
+        devueltos = [(lote, cantidad)]
     else:
-        codigo = f"REINTEGRO-{id_producto}"
-        lote = lote_repository.buscar_por_codigo(sesion, id_producto, codigo)
-        if lote is None:
-            lote = LoteCaducidad(
-                id_producto=producto.id,
-                codigo_lote=codigo,
-                cantidad_inicial=cantidad,
-                cantidad_disponible=cantidad,
-                costo_unitario=producto.costo_unitario,
-                fecha_ingreso=_hoy_ecuador(),
-                fecha_caducidad=None,
+        movimiento = None
+        if id_movimiento is not None:
+            movimiento = movimiento_repository.buscar_por_id(sesion, id_movimiento)
+            if movimiento is None:
+                raise NoEncontrado("El movimiento de salida no existe.")
+        elif referencia is not None:
+            movimiento = movimiento_repository.salida_por_referencia(
+                sesion, id_producto, referencia
             )
-            lote_repository.guardar(sesion, lote)
+        if movimiento is not None and (
+            movimiento.id_producto != id_producto or movimiento.tipo != "SALIDA"
+        ):
+            raise NoEncontrado("El movimiento de salida no corresponde al producto.")
+        if movimiento is not None:
+            devueltos = _devolver_a_lotes(sesion, producto, cantidad, movimiento)
         else:
-            lote.cantidad_inicial += cantidad
-            lote.cantidad_disponible += cantidad
+            devueltos = [(_lote_generico(sesion, producto, cantidad), cantidad)]
     producto.stock_actual += cantidad
     return _movimiento(
         sesion,
@@ -343,14 +411,15 @@ def reintegrar(
         cantidad,
         producto.stock_actual,
         referencia=referencia,
-        id_lote=lote.id,
+        id_lote=_lote_unico(devueltos),
+        usados=devueltos,
     )
 
 
 def ajustar(sesion: Session, datos: AjusteEntrada, actor: Usuario) -> tuple[
     MovimientoInventario, Decimal
 ]:
-    """RF-INV-03: entrada o salida autorizada, con motivo y registro en el kardex."""
+    """RF-INV-04: entrada o salida autorizada, con motivo y registro en el kardex."""
     try:
         with transaccion(sesion):
             producto = _producto(sesion, datos.id_producto)
@@ -406,6 +475,7 @@ def ajustar(sesion: Session, datos: AjusteEntrada, actor: Usuario) -> tuple[
                     motivo=datos.motivo,
                     referencia="AJUSTE",
                     id_lote=_lote_unico(usados),
+                    usados=usados,
                 )
             bitacora_service.registrar(
                 sesion,
@@ -452,7 +522,7 @@ def kardex(
 
 
 def alertas(sesion: Session) -> AlertasRespuesta:
-    """RF-INV-05: stock bajo el mínimo y lotes dentro del umbral de caducidad."""
+    """RF-INV-06 y 07: stock bajo el mínimo y lotes dentro del umbral de caducidad."""
     dias = int(parametro_service.valor(sesion, "dias_aviso_caducidad", "7"))
     limite = _hoy_ecuador() + timedelta(days=dias)
     stock = [
@@ -512,7 +582,7 @@ def _asignar_codigo_interno(
 def asignar_codigo_barras(
     sesion: Session, id_producto: int, datos: CodigoBarrasEntrada, actor: Usuario
 ) -> Producto:
-    """RF-INV-06: cada producto recibe un código único; el interno es un EAN-13 válido."""
+    """RF-INV-08: cada producto recibe un código único; el interno es un EAN-13 válido."""
     try:
         with transaccion(sesion):
             producto = _producto(sesion, id_producto)
@@ -547,7 +617,7 @@ def asignar_codigo_barras(
 def etiquetas(
     sesion: Session, datos: EtiquetaEntrada, actor: Usuario
 ) -> list[EtiquetaRespuesta]:
-    """RF-INV-06: nombre, precio final con IVA y código de barras para imprimir."""
+    """RF-INV-08: nombre, precio final con IVA y código de barras para imprimir."""
     try:
         with transaccion(sesion):
             resultado = []

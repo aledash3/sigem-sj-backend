@@ -24,6 +24,17 @@ def buscar_por_id(
     return sesion.scalar(consulta)
 
 
+def listar_por_pedido(sesion: Session, id_pedido: int) -> list[CompraProveedor]:
+    """Facturas asociadas a un pedido; sirven para sincronizar su recepción."""
+    return list(
+        sesion.scalars(
+            _consulta()
+            .where(CompraProveedor.id_pedido == id_pedido)
+            .order_by(CompraProveedor.id)
+        )
+    )
+
+
 def buscar(
     sesion: Session,
     id_proveedor: int | None,

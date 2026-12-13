@@ -48,6 +48,8 @@ _POSTGRESQL = [
         "NOT NULL DEFAULT 'PENDIENTE' "
         "CONSTRAINT ck_pedido_recepcion CHECK (estado_recepcion IN ('PENDIENTE', 'RECIBIDA'))"
     ),
+    # RF-INV-05: desglose por lote de cada salida para reintegrar a su origen
+    "ALTER TABLE movimiento_inventario ADD COLUMN IF NOT EXISTS detalle_lotes JSONB",
     # RNF-11: la bitácora es inmutable también para quien se conecte directamente a PostgreSQL
     f"""CREATE OR REPLACE FUNCTION bitacora_inmutable() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN

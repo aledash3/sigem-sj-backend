@@ -2,6 +2,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
+    JSON,
     CheckConstraint,
     Date,
     DateTime,
@@ -53,7 +54,7 @@ class LoteCaducidad(Base):
 
 
 class MovimientoInventario(Base):
-    """Kardex inmutable: cada entrada, salida, ajuste o reintegro deja una fila (RF-INV-04)."""
+    """Kardex inmutable: cada entrada, salida, ajuste o reintegro deja una fila (RF-INV-05)."""
 
     __tablename__ = "movimiento_inventario"
 
@@ -66,6 +67,9 @@ class MovimientoInventario(Base):
     saldo: Mapped[Decimal] = mapped_column(Numeric(12, 3))
     motivo: Mapped[str | None] = mapped_column(String(200))
     referencia: Mapped[str | None] = mapped_column(String(60))
+    # Desglose inmutable por lote: permite que un reintegro devuelva cada
+    # cantidad a su lote de origen, conservando su caducidad.
+    detalle_lotes: Mapped[list[dict] | None] = mapped_column(JSON)
     fecha_hora: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

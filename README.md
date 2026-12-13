@@ -146,12 +146,12 @@ Administrador y bodeguero reciben mercancía, ajustan existencias y generan etiq
 | Método y ruta | Rol | Requisito |
 | --- | --- | --- |
 | GET `/api/inventario/lotes` | Cualquier sesión | RF-INV-02: cantidad, costo, caducidad y documento de origen |
-| GET `/api/inventario/kardex` | Cualquier sesión | RF-INV-04: filtros por producto, fechas y tipo |
-| GET `/api/inventario/alertas` | Cualquier sesión | RF-INV-05: stock mínimo y lotes dentro del umbral configurado |
+| GET `/api/inventario/kardex` | Cualquier sesión | RF-INV-05: filtros por producto, fechas y tipo |
+| GET `/api/inventario/alertas` | Cualquier sesión | RF-INV-06 y 07: stock mínimo y lotes dentro del umbral configurado |
 | POST `/api/inventario/recepciones` | Administrador, bodeguero | RF-INV-01: confirma una compra o un pedido y recién ahí aumenta el stock |
-| POST `/api/inventario/ajustes` | Administrador | RF-INV-03: entrada o salida con motivo obligatorio |
-| PATCH `/api/inventario/productos/{id}/codigo-barras` | Administrador, bodeguero | RF-INV-06: asigna un código único o genera un EAN-13 interno |
-| POST `/api/inventario/etiquetas`, `/etiquetas/pdf` | Administrador, bodeguero | RF-INV-06: nombre, precio final con IVA y código de barras |
+| POST `/api/inventario/ajustes` | Administrador | RF-INV-04: entrada o salida con motivo obligatorio |
+| PATCH `/api/inventario/productos/{id}/codigo-barras` | Administrador, bodeguero | RF-INV-08: asigna un código único o genera un EAN-13 interno |
+| POST `/api/inventario/etiquetas`, `/etiquetas/pdf` | Administrador, bodeguero | RF-INV-08: nombre, precio final con IVA y código de barras |
 
 ### Recepciones y lotes
 
@@ -166,18 +166,18 @@ Una recepción recibe **toda** una factura de compra o un pedido. Las cantidades
 }
 ```
 
-La compra queda con `estado_recepcion = RECIBIDA`. Si la compra referencia un pedido, el pedido también pasa a `RECIBIDO` y no admite una segunda recepción. Un pedido cancelado no puede recibirse.
+La compra queda con `estado_recepcion = RECIBIDA`. Si la compra referencia un pedido, el pedido también pasa a `RECIBIDO` y no admite una segunda recepción. Recibir un pedido marca `RECIBIDA` todas sus facturas asociadas, sin volver a sumar stock, para que una factura no pueda recibirse dos veces. Un pedido cancelado no puede recibirse.
 
 ### Consumo, ajustes y kardex
 
 - `inventario_service.consumir(sesion, id_producto, cantidad, actor, referencia)` es el contrato para Ventas (#4). Descuenta primero los lotes que vencen antes (FEFO), rechaza cualquier salida que deje stock negativo y **no** hace commit: se ejecuta dentro de la transacción de la venta.
-- `inventario_service.reintegrar(sesion, id_producto, cantidad, actor, referencia, id_lote=None)` devuelve unidades al anular una venta. Sin `id_lote`, usa un lote genérico `REINTEGRO-{id}` sin caducidad; tampoco hace commit.
+- `inventario_service.reintegrar(sesion, id_producto, cantidad, actor, referencia, id_lote=None, id_movimiento=None)` devuelve unidades al anular una venta. Localiza la salida por `id_movimiento` o por su `referencia` y reparte la cantidad entre los lotes originales en la proporción en que salió, conservando la caducidad de cada uno. Solo si la salida no tiene desglose (datos anteriores) usa el lote genérico `REINTEGRO-{id}`. Tampoco hace commit.
 - Los ajustes del administrador también usan FEFO en las salidas, exigen `motivo` y quedan en la bitácora. El kardex guarda cantidad con signo (positiva en entradas, negativa en salidas), saldo resultante, usuario, motivo y referencia. Sus filas no se modifican ni se borran.
 - Las alertas comparan el stock contra `stock_minimo` y usan `dias_aviso_caducidad` de Configuración. Los lotes ya vencidos aparecen con días restantes negativos.
 
-`Producto.precio_venta` es el precio final con IVA incluido. Por eso la etiqueta lo imprime tal cual, junto con el código de barras. Los códigos internos generados son EAN-13 válidos con prefijo `200`; los códigos suministrados solo deben ser únicos y tener 13 dígitos.
+`Producto.precio_venta` es el precio final con IVA incluido. Por eso la etiqueta lo imprime tal cual. El PDF dibuja un código de barras gráfico escaneable: EAN-13 cuando el código es válido y Code128 cuando el código externo no supera el dígito verificador. Los códigos internos generados son EAN-13 válidos con prefijo `200`; los códigos suministrados solo deben ser únicos y tener 13 dígitos.
 
-La [prueba del issue #3](tests/test_inventario.py) reproduce la aceptación: parte de 10 unidades, recibe 20, intenta consumir 31 sin alterar las 30 existentes ni crear una salida, y luego comprueba el orden FEFO, los ajustes, el reintegro, las alertas y las etiquetas.
+La [prueba del issue #3](tests/test_inventario.py) reproduce la aceptación: parte de 10 unidades, recibe 20, intenta consumir 31 sin alterar las 30 existentes ni crear una salida, y luego comprueba el orden FEFO, los ajustes, el reintegro multilote, la sincronización pedido/factura, las alertas y las etiquetas con código de barras.
 
 ## Probar el ejemplo de categorías
 

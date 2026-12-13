@@ -71,7 +71,7 @@ def kardex(
     ] = None,
     limite: Annotated[int, Query(ge=1, le=500)] = 100,
 ) -> list[MovimientoRespuesta]:
-    """RF-INV-04. La cantidad es positiva en entradas y negativa en salidas."""
+    """RF-INV-05. La cantidad es positiva en entradas y negativa en salidas."""
     return inventario_service.kardex(
         sesion, id_producto, desde, hasta, tipo, limite
     )
@@ -83,7 +83,7 @@ def kardex(
     responses=errores(e401="Sin sesión válida"),
 )
 def alertas(sesion: Sesion, _: UsuarioActual) -> AlertasRespuesta:
-    """RF-INV-05. Usa el umbral `dias_aviso_caducidad` de Configuración."""
+    """RF-INV-06 y 07. Usa el umbral `dias_aviso_caducidad` de Configuración."""
     return inventario_service.alertas(sesion)
 
 
@@ -125,7 +125,7 @@ def recibir(
 def ajustar(
     datos: AjusteEntrada, sesion: Sesion, actor: SoloAdministrador
 ) -> AjusteRespuesta:
-    """RF-INV-03. Solo el administrador; el motivo es obligatorio y queda en el kardex."""
+    """RF-INV-04. Solo el administrador; el motivo es obligatorio y queda en el kardex."""
     movimiento, stock = inventario_service.ajustar(sesion, datos, actor)
     return AjusteRespuesta(movimiento=movimiento, stock_actual=stock)
 
@@ -146,7 +146,7 @@ def asignar_codigo_barras(
     sesion: Sesion,
     actor: Gestion,
 ) -> ProductoRespuesta:
-    """RF-INV-06. Si se omite el código, genera un EAN-13 interno único."""
+    """RF-INV-08. Si se omite el código, genera un EAN-13 interno único."""
     return inventario_service.asignar_codigo_barras(sesion, id_producto, datos, actor)
 
 
@@ -163,7 +163,7 @@ def asignar_codigo_barras(
 def etiquetas(
     datos: EtiquetaEntrada, sesion: Sesion, actor: Gestion
 ) -> list[EtiquetaRespuesta]:
-    """RF-INV-06. Nombre, precio final con IVA y código de barras."""
+    """RF-INV-08. Nombre, precio final con IVA y código de barras."""
     return inventario_service.etiquetas(sesion, datos, actor)
 
 

@@ -21,6 +21,26 @@ def guardar(sesion: Session, movimiento: MovimientoInventario) -> None:
     sesion.flush()
 
 
+def buscar_por_id(sesion: Session, id_movimiento: int) -> MovimientoInventario | None:
+    return sesion.get(MovimientoInventario, id_movimiento)
+
+
+def salida_por_referencia(
+    sesion: Session, id_producto: int, referencia: str
+) -> MovimientoInventario | None:
+    """Última salida del producto con esa referencia; la usa el reintegro."""
+    return sesion.scalar(
+        select(MovimientoInventario)
+        .where(
+            MovimientoInventario.id_producto == id_producto,
+            MovimientoInventario.tipo == "SALIDA",
+            MovimientoInventario.referencia == referencia,
+        )
+        .order_by(MovimientoInventario.id.desc())
+        .limit(1)
+    )
+
+
 def listar(
     sesion: Session,
     id_producto: int | None,
