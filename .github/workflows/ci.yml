@@ -106,4 +106,4 @@ jobs:
           python -c 'import json,sys; assert "/api/clientes" in json.load(sys.stdin)["paths"]' < "$RUNNER_TEMP/openapi.json"
           docker exec db createdb -U pruebas exclusiva
           docker exec -e "PRUEBAS_POSTGRESQL_URL=postgresql+psycopg://pruebas:$POSTGRES_PASSWORD@db/exclusiva" \
-            api python -m pytest -p no:cacheprovider -q tests/test_cliente_concurrencia.py tests/test_venta_concurrencia.py
+            api python -m pytest -p no:cacheprovider -q tests/test_cliente_concurrencia.py tests/test_venta_concurrencia.py tests/test_inventario_concurrencia.py

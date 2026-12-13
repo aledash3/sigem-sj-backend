@@ -24,14 +24,25 @@ def buscar_por_id(
     return sesion.scalar(consulta)
 
 
-def listar_por_pedido(sesion: Session, id_pedido: int) -> list[CompraProveedor]:
+def buscar_id_pedido(sesion: Session, id_compra: int) -> int | None:
+    return sesion.scalar(
+        select(CompraProveedor.id_pedido).where(CompraProveedor.id == id_compra)
+    )
+
+
+def listar_por_pedido(
+    sesion: Session, id_pedido: int, bloquear: bool = False
+) -> list[CompraProveedor]:
     """Facturas asociadas a un pedido; sirven para sincronizar su recepción."""
+    consulta = (
+        _consulta()
+        .where(CompraProveedor.id_pedido == id_pedido)
+        .order_by(CompraProveedor.id)
+    )
+    if bloquear:
+        consulta = consulta.with_for_update(of=CompraProveedor)
     return list(
-        sesion.scalars(
-            _consulta()
-            .where(CompraProveedor.id_pedido == id_pedido)
-            .order_by(CompraProveedor.id)
-        )
+        sesion.scalars(consulta)
     )
 
 

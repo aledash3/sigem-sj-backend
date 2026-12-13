@@ -321,6 +321,52 @@ async def test_recepcion_pedido_sincroniza_factura_sin_duplicar_stock(
     assert await stock(cliente, admin, producto["id"]) == 3
 
 
+async def test_recepcion_pedido_usa_costo_de_factura_asociada(
+    cliente, admin, producto
+):
+    proveedor = await crear_proveedor(cliente, admin)
+    pedido = await cliente.post(
+        "/api/pedidos",
+        headers=admin,
+        json={
+            "id_proveedor": proveedor["id"],
+            "detalles": [{"id_producto": producto["id"], "cantidad": "10"}],
+        },
+    )
+    assert pedido.status_code == 201, pedido.text
+    assert Decimal(pedido.json()["detalles"][0]["costo_unitario"]) == 0
+    compra = await crear_compra(
+        cliente,
+        admin,
+        proveedor["id"],
+        producto,
+        "10",
+        "F-COSTO-PEDIDO",
+        id_pedido=pedido.json()["id"],
+    )
+
+    recibido = await cliente.post(
+        f"{RUTA}/recepciones",
+        headers=admin,
+        json={
+            "id_pedido": pedido.json()["id"],
+            "caducidades": [caducidad(producto, 15)],
+        },
+    )
+
+    assert recibido.status_code == 201, recibido.text
+    lotes = (
+        await cliente.get(
+            f"{RUTA}/lotes", headers=admin, params={"id_producto": producto["id"]}
+        )
+    ).json()
+    assert len(lotes) == 1
+    assert Decimal(lotes[0]["costo_unitario"]) == Decimal("0.80")
+    assert Decimal(lotes[0]["cantidad_inicial"]) == Decimal(10)
+    factura = await cliente.get(f"/api/compras/{compra['id']}", headers=admin)
+    assert factura.json()["estado_recepcion"] == "RECIBIDA"
+
+
 async def test_recepcion_rechaza_documentos_productos_y_lotes_invalidos(
     cliente, admin, producto
 ):

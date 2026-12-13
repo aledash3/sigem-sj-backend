@@ -292,7 +292,7 @@ El [flujo de GitHub Actions](.github/workflows/ci.yml) se ejecuta en cada PR hac
 | --- | --- |
 | `calidad` | Ruff analiza el código de `app/` y `tests/`. |
 | `pruebas` | Pytest ejecuta las pruebas y exige al menos un 70 % de cobertura en `app.services`. |
-| `construccion` | Docker construye el backend, inicia la API con PostgreSQL temporal, verifica la ruta de Clientes en OpenAPI y ejecuta las pruebas de concurrencia de Clientes y Ventas en una base exclusiva. |
+| `construccion` | Docker construye el backend, inicia la API con PostgreSQL temporal, verifica la ruta de Clientes en OpenAPI y ejecuta pruebas de concurrencia de Clientes, Ventas e Inventario en un esquema aislado. |
 
 Si falla un control, abre sus detalles en el PR, corrige el problema y sube el cambio a la misma rama. Los controles usan `--locked` para detectar si falta actualizar `uv.lock`.
 
@@ -316,8 +316,8 @@ El equipo utilizó herramientas de IA generativa para desarrollar, revisar y pro
 | David Cruz | OpenAI | Codex | Reportes | [#12](https://github.com/aledash3/sigem-sj-backend/pull/12) |
 | Patricio Proaño | Anthropic | Claude Code | Configuración | [#8](https://github.com/aledash3/sigem-sj-backend/pull/8) |
 | Antony Cajamarca | Anthropic | Claude | Ventas | [#14](https://github.com/aledash3/sigem-sj-backend/pull/14) |
-| Alan España | OpenAI | Codex | Proveedores | [#16](https://github.com/aledash3/sigem-sj-backend/pull/16) |
-| Alan España | OpenAI | Codex | Inventario | [#15](https://github.com/aledash3/sigem-sj-backend/pull/15) |
+| Alan España | OpenAI | Codex | Proveedores | [#15](https://github.com/aledash3/sigem-sj-backend/pull/15) |
+| Alan España | OpenAI | Codex | Inventario | [#16](https://github.com/aledash3/sigem-sj-backend/pull/16) |
 | Hugo Saldarriaga | OpenAI | Codex | Clientes y fiados | [#17](https://github.com/aledash3/sigem-sj-backend/pull/17) |
 
 ### Alcance del uso de IA
