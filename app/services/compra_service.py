@@ -18,6 +18,7 @@ from app.services import bitacora_service, proveedor_service
 from app.services.errores import Conflicto, ErrorNegocio, NoEncontrado
 
 CENTAVO = Decimal("0.01")
+LIMITE_IMPORTE = Decimal("999999999999.99")
 
 
 def _dinero(valor: Decimal) -> Decimal:
@@ -91,6 +92,10 @@ def registrar(
             for detalle in datos.detalles:
                 producto = productos_por_id[detalle.id_producto]
                 base = _dinero(detalle.cantidad * detalle.costo_unitario)
+                if base > LIMITE_IMPORTE:
+                    raise ErrorNegocio(
+                        "El subtotal de una línea excede el máximo permitido."
+                    )
                 valor_iva += _dinero(base * producto.tarifa_iva / Decimal(100))
                 detalles.append(
                     DetalleCompraProveedor(
@@ -104,6 +109,14 @@ def registrar(
                 (detalle.subtotal_linea for detalle in detalles), Decimal(0)
             )
             valor_iva = _dinero(valor_iva)
+            if (
+                subtotal > LIMITE_IMPORTE
+                or valor_iva > LIMITE_IMPORTE
+                or subtotal + valor_iva > LIMITE_IMPORTE
+            ):
+                raise ErrorNegocio(
+                    "El total de la factura excede el máximo permitido."
+                )
             if datos.valor_iva is not None and _dinero(datos.valor_iva) != valor_iva:
                 raise ErrorNegocio(
                     "El IVA enviado no coincide con el calculado por el servidor "

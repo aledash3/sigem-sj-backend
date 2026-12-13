@@ -147,6 +147,7 @@ async def test_rechaza_ids_fechas_y_numeros_invalidos(cliente, admin, producto):
         {"valor_iva": "-1"},
         {"detalles": [detalle(producto, "-1", "0.80")]},
         {"detalles": [detalle(producto, "1", "-0.01")]},
+        {"detalles": [detalle(producto, "999999999.999", "9999999999.99")]},
         {"detalles": [detalle(producto, "1", "0.80")] * 101},
     ):
         assert (
