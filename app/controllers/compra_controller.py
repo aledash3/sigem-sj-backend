@@ -12,14 +12,17 @@ from app.schemas.error_schema import errores
 from app.schemas.proveedor_schema import CompraEntrada, CompraRespuesta
 from app.services import compra_service
 
-router = APIRouter(prefix="/api/compras", tags=["Proveedores · Compras"])
+router = APIRouter(
+    prefix="/api/compras",
+    tags=["Proveedores · Compras"],
+    responses=errores(e422="Filtros, intervalo o identificador de compra inválidos"),
+)
 Sesion = Annotated[Session, Depends(obtener_sesion)]
 Gestion = Annotated[Usuario, Depends(requiere_roles(ADMINISTRADOR, BODEGUERO))]
 PERMISOS = {
     "e401": "Sin sesión válida",
     "e403": "Requiere rol ADMINISTRADOR o BODEGUERO",
 }
-COMPRA = {**PERMISOS, "e404": "Factura inexistente"}
 
 
 @router.get("", summary="Consultar compras", responses=errores(e401="Sin sesión válida"))
@@ -40,9 +43,10 @@ def buscar(
 @router.get(
     "/{id_compra}",
     summary="Consultar factura de compra",
-    responses=errores(**COMPRA),
+    responses=errores(e401="Sin sesión válida", e404="Factura inexistente"),
 )
 def obtener(id_compra: Annotated[int, Path(gt=0)], sesion: Sesion, _: UsuarioActual) -> CompraRespuesta:
+    """Consulta los detalles de la factura y los estados independientes de pago y recepción."""
     return compra_service.obtener(sesion, id_compra)
 
 

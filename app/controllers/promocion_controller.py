@@ -9,13 +9,18 @@ from app.schemas.error_schema import errores
 from app.schemas.promocion_schema import PromocionEntrada, PromocionRespuesta
 from app.services import promocion_service
 
-router = APIRouter(prefix="/api/promociones", tags=["Ventas · Promociones"])
+router = APIRouter(
+    prefix="/api/promociones",
+    tags=["Ventas · Promociones"],
+    responses=errores(e422="Filtro o identificador de promoción inválido"),
+)
 Sesion = Annotated[Session, Depends(obtener_sesion)]
 PERMISOS = {"e401": "Sin sesión válida", "e403": "Requiere rol ADMINISTRADOR"}
 
 
 @router.get("", summary="Listar promociones", responses=errores(e401="Sin sesión válida"))
 def listar(sesion: Sesion, _: UsuarioActual, solo_vigentes: bool = True) -> list[PromocionRespuesta]:
+    """Cualquier sesión puede consultar las promociones. Por defecto solo aparecen las vigentes."""
     return promocion_service.listar(sesion, solo_vigentes)
 
 
@@ -30,4 +35,5 @@ def crear(datos: PromocionEntrada, sesion: Sesion, administrador: SoloAdministra
 @router.patch("/{id_promocion}/desactivar", summary="Desactivar una promoción",
               responses=errores(**PERMISOS, e404="No existe"))
 def desactivar(id_promocion: int, sesion: Sesion, administrador: SoloAdministrador) -> PromocionRespuesta:
+    """El administrador retira la promoción de las próximas cotizaciones y ventas."""
     return promocion_service.desactivar(sesion, id_promocion, administrador)

@@ -16,7 +16,11 @@ from app.schemas.proveedor_schema import (
 )
 from app.services import pedido_service
 
-router = APIRouter(prefix="/api/pedidos", tags=["Proveedores · Pedidos"])
+router = APIRouter(
+    prefix="/api/pedidos",
+    tags=["Proveedores · Pedidos"],
+    responses=errores(e422="Filtros, intervalo o identificador de pedido inválidos"),
+)
 Sesion = Annotated[Session, Depends(obtener_sesion)]
 Gestion = Annotated[Usuario, Depends(requiere_roles(ADMINISTRADOR, BODEGUERO))]
 PERMISOS = {
@@ -44,9 +48,10 @@ def buscar(
 @router.get(
     "/{id_pedido}",
     summary="Consultar pedido",
-    responses=errores(**PEDIDO),
+    responses=errores(e401="Sin sesión válida", e404="Pedido inexistente"),
 )
 def obtener(id_pedido: Annotated[int, Path(gt=0)], sesion: Sesion, _: UsuarioActual) -> PedidoRespuesta:
+    """Consulta las líneas y el estado de un pedido con cualquier sesión válida."""
     return pedido_service.obtener(sesion, id_pedido)
 
 

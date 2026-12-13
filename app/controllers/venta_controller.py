@@ -20,7 +20,11 @@ from app.schemas.venta_schema import (
 )
 from app.services import venta_service
 
-router = APIRouter(prefix="/api/ventas", tags=["Ventas"])
+router = APIRouter(
+    prefix="/api/ventas",
+    tags=["Ventas"],
+    responses=errores(e422="Filtros o identificadores de venta o turno inválidos"),
+)
 Sesion = Annotated[Session, Depends(obtener_sesion)]
 Vendedor = Annotated[Usuario, Depends(requiere_roles(ADMINISTRADOR, CAJERO))]
 SESION = {"e401": "Sin sesión válida", "e403": "Requiere rol CAJERO o ADMINISTRADOR"}
@@ -48,8 +52,8 @@ def cotizar(datos: CarritoEntrada, sesion: Sesion, _: Vendedor) -> CotizacionRes
 )
 def registrar(datos: VentaEntrada, sesion: Sesion, cajero: Vendedor, respuesta: Response) -> VentaRespuesta:
     """RF-VEN-06 a 11. Efectivo exige monto_recibido; transferencia y QR exigen referencia y
-    pago_verificado; fiado exige id_cliente. Con solicita_factura se genera el comprobante del SRI;
-    si el SRI no responde, la venta se confirma y la factura queda PENDIENTE."""
+    pago_verificado; fiado exige id_cliente. Con solicita_factura se genera el XML y se simula
+    el envío al SRI. Si falla la conexión, la venta se confirma y la factura queda PENDIENTE."""
     venta, creada = venta_service.registrar(sesion, datos, cajero)
     if not creada:
         respuesta.status_code = status.HTTP_200_OK
@@ -66,6 +70,7 @@ def listar(
     estado: Literal["CONFIRMADA", "ANULADA"] | None = None,
     limite: Annotated[int, Query(ge=1, le=500)] = 100,
 ) -> list[VentaRespuesta]:
+    """Filtra los cobros por fechas, turno o estado. Devuelve hasta 100 ventas por defecto."""
     return venta_service.listar(sesion, desde, hasta, id_turno, estado, limite)
 
 
@@ -78,14 +83,25 @@ def totales_turno(id_turno: int, sesion: Sesion, _: Vendedor) -> TotalesTurno:
 
 @router.get("/{id_venta}", summary="Consultar una venta", responses=errores(**SESION, e404="No existe"))
 def obtener(id_venta: int, sesion: Sesion, _: Vendedor) -> VentaRespuesta:
+    """El cajero o administrador consulta las líneas, los importes y el estado de la venta."""
     return venta_service.obtener(sesion, id_venta)
 
 
-@router.get("/{id_venta}/ticket", summary="Ticket para imprimir", response_class=PlainTextResponse,
-            responses=errores(**SESION, e404="No existe"))
-def ticket(id_venta: int, sesion: Sesion, _: Vendedor) -> str:
+@router.get(
+    "/{id_venta}/ticket",
+    summary="Ticket para imprimir",
+    response_class=Response,
+    responses={
+        200: {
+            "description": "Ticket de venta en texto plano",
+            "content": {"text/plain": {"schema": {"type": "string"}}},
+        },
+        **errores(**SESION, e404="Venta inexistente"),
+    },
+)
+def ticket(id_venta: int, sesion: Sesion, _: Vendedor) -> PlainTextResponse:
     """RF-VEN-09. Texto de 40 columnas para la impresora térmica."""
-    return venta_service.ticket(sesion, id_venta)
+    return PlainTextResponse(venta_service.ticket(sesion, id_venta))
 
 
 @router.post(

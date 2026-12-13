@@ -43,7 +43,11 @@ def configurar_iva(id_categoria: int, datos: IvaCategoriaEntrada, sesion: Sesion
     return parametro_service.configurar_iva(sesion, id_categoria, datos.tarifa_iva, actor)
 
 
-@router.get("/bitacora", summary="Consultar la bitácora de auditoría", responses=errores(**PERMISOS))
+@router.get(
+    "/bitacora",
+    summary="Consultar la bitácora de auditoría",
+    responses=errores(**PERMISOS, e422="El límite debe ser un entero entre 1 y 1000"),
+)
 def bitacora(
     sesion: Sesion,
     _: SoloAdministrador,
