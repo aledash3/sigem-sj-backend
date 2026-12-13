@@ -383,6 +383,16 @@ async def test_rechaza_identificadores_y_cantidades_invalidas(
             json={"id_compra": 0, "caducidades": []},
         )
     ).status_code == 422
+    assert (
+        await cliente.post(
+            f"{RUTA}/recepciones",
+            headers=admin,
+            json={
+                "id_compra": 1,
+                "caducidades": [caducidad(producto, 1) for _ in range(101)],
+            },
+        )
+    ).status_code == 422
 
 
 async def test_codigo_barras_ean13_y_respaldo_code128():
