@@ -86,6 +86,11 @@ def fuentes(motor, admin):
 
     with motor.begin() as c:
         for sentencia in [
+            # Ventas (#4) ya crea sus tablas reales. En esta base aislada se retiran para que el
+            # contrato mínimo de la SDD de abajo sea la única versión (SQLite no las reemplaza solas).
+            "DROP TABLE IF EXISTS comprobante_sri",
+            "DROP TABLE IF EXISTS detalle_venta",
+            "DROP TABLE IF EXISTS venta",
             """CREATE TEMPORARY TABLE venta (id_venta INTEGER PRIMARY KEY, id_turno INTEGER, id_cliente INTEGER,
                fecha_hora TIMESTAMP, estado TEXT, medio_pago TEXT, subtotal NUMERIC(12,2),
                valor_iva NUMERIC(12,2), total NUMERIC(12,2))""",

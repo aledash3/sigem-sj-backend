@@ -7,11 +7,14 @@ from fastapi.responses import JSONResponse
 from app.controllers import (
     caja_controller,
     categoria_controller,
+    comprobante_controller,
     parametro_controller,
     producto_controller,
+    promocion_controller,
     reporte_controller,
     sesion_controller,
     usuario_controller,
+    venta_controller,
 )
 from app.database import obtener_motor
 from app.esquema import preparar_base_datos
@@ -42,6 +45,9 @@ for controlador in (
     parametro_controller,
     caja_controller,
     reporte_controller,
+    venta_controller,
+    promocion_controller,
+    comprobante_controller,
 ):
     app.include_router(controlador.router)
 

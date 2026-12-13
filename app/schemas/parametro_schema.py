@@ -48,6 +48,7 @@ CATALOGO_PARAMETROS: dict[str, DefinicionParametro] = {
     "establecimiento": DefinicionParametro("Código de establecimiento SRI (3 dígitos)", _digitos(3)),
     "punto_emision": DefinicionParametro("Punto de emisión SRI (3 dígitos)", _digitos(3)),
     "secuencial_factura": DefinicionParametro("Siguiente número de factura", _entero(1, 999_999_999)),
+    "ambiente_sri": DefinicionParametro("Ambiente del SRI: 1 pruebas, 2 producción", _entero(1, 2)),
     # Umbrales
     "dias_aviso_caducidad": DefinicionParametro("Días de aviso antes de la caducidad (inicial 7)", _entero(1, 365)),
     "dias_mora": DefinicionParametro("Días para considerar un fiado en mora (inicial 30)", _entero(1, 365)),
