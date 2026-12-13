@@ -2,7 +2,7 @@ name: Integración continua
 
 on:
   pull_request:
-    branches: [desarrollo, main]
+    branches: [desarrollo, main, feat/proveedores]
   push:
     branches: [desarrollo, main]
 
