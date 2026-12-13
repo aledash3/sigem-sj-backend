@@ -104,6 +104,53 @@ async def test_proveedor_datos_invalidos(cliente, admin, cambio):
     assert len((await cliente.get(PROVEEDORES, headers=admin)).json()) == 0
 
 
+async def test_rechaza_ids_fechas_y_numeros_invalidos(cliente, admin, producto):
+    for ruta in (
+        f"{PROVEEDORES}/0",
+        f"{PROVEEDORES}/-1",
+        f"{PEDIDOS}/0",
+        f"{COMPRAS}/-1",
+    ):
+        assert (await cliente.get(ruta, headers=admin)).status_code == 422
+
+    rango = {"desde": "2026-12-31", "hasta": "2026-12-01"}
+    assert (
+        await cliente.get(PEDIDOS, headers=admin, params=rango)
+    ).status_code == 422
+    assert (
+        await cliente.get(COMPRAS, headers=admin, params=rango)
+    ).status_code == 422
+
+    proveedor = await crear_proveedor(cliente, admin)
+    pedido = {
+        "id_proveedor": proveedor["id"],
+        "detalles": [detalle(producto, "1", "0.80")],
+    }
+    for cambio in (
+        {"detalles": [detalle(producto, "-1", "0.80")]},
+        {"detalles": [detalle(producto, "1", "-0.01")]},
+        {"detalles": [detalle(producto, "1", "0.80")] * 101},
+    ):
+        assert (
+            await cliente.post(PEDIDOS, headers=admin, json=pedido | cambio)
+        ).status_code == 422
+
+    compra = {
+        "id_proveedor": proveedor["id"],
+        "numero": "F-INVALIDA",
+        "detalles": [detalle(producto, "1", "0.80")],
+    }
+    for cambio in (
+        {"valor_iva": "-1"},
+        {"detalles": [detalle(producto, "-1", "0.80")]},
+        {"detalles": [detalle(producto, "1", "-0.01")]},
+        {"detalles": [detalle(producto, "1", "0.80")] * 101},
+    ):
+        assert (
+            await cliente.post(COMPRAS, headers=admin, json=compra | cambio)
+        ).status_code == 422
+
+
 async def test_proveedor_permisos_y_404(cliente, admin, cajero, bodeguero):
     proveedor = await crear_proveedor(cliente, bodeguero)
     assert proveedor["ruc"] == PROVEEDOR["ruc"]

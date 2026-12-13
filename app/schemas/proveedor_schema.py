@@ -60,7 +60,7 @@ class DetallePedidoEntrada(Entrada):
 class PedidoEntrada(Entrada):
     id_proveedor: int = Field(gt=0, examples=[1])
     fecha: date = Field(default_factory=date.today, examples=["2026-12-12"])
-    detalles: list[DetallePedidoEntrada] = Field(min_length=1)
+    detalles: list[DetallePedidoEntrada] = Field(min_length=1, max_length=100)
 
     @model_validator(mode="after")
     def _sin_productos_repetidos(self) -> "PedidoEntrada":
@@ -96,7 +96,7 @@ class CompraEntrada(Entrada):
         ),
         **Importe,
     )
-    detalles: list[DetalleCompraEntrada] = Field(min_length=1)
+    detalles: list[DetalleCompraEntrada] = Field(min_length=1, max_length=100)
 
     @model_validator(mode="after")
     def _sin_productos_repetidos(self) -> "CompraEntrada":

@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Path, Query, status
 from sqlalchemy.orm import Session
 
 from app.database import obtener_sesion
@@ -43,7 +43,7 @@ def buscar(
     summary="Consultar proveedor",
     responses=errores(e401="Sin sesión válida", e404="No existe"),
 )
-def obtener(id_proveedor: int, sesion: Sesion, _: UsuarioActual) -> ProveedorRespuesta:
+def obtener(id_proveedor: Annotated[int, Path(gt=0)], sesion: Sesion, _: UsuarioActual) -> ProveedorRespuesta:
     return proveedor_service.obtener(sesion, id_proveedor)
 
 
@@ -66,7 +66,10 @@ def registrar(
     responses=errores(**PERMISOS, e404="No existe", e409="RUC repetido", e422="Datos inválidos"),
 )
 def editar(
-    id_proveedor: int, datos: ProveedorCambios, sesion: Sesion, _: Gestion
+    id_proveedor: Annotated[int, Path(gt=0)],
+    datos: ProveedorCambios,
+    sesion: Sesion,
+    _: Gestion,
 ) -> ProveedorRespuesta:
     """RF-PROV-02. Los campos omitidos conservan su valor; ninguno admite null."""
     return proveedor_service.editar(sesion, id_proveedor, datos)

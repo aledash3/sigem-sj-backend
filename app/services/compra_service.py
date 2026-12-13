@@ -35,6 +35,10 @@ def _productos(sesion: Session, detalles) -> dict[int, Producto]:
     """Carga cada producto una vez; su tarifa_iva define el IVA de la línea."""
     productos: dict[int, Producto] = {}
     for detalle in detalles:
+        if detalle.cantidad <= 0 or detalle.costo_unitario < 0:
+            raise ErrorNegocio(
+                "La cantidad debe ser mayor que cero y el costo no puede ser negativo."
+            )
         producto = producto_repository.buscar_por_id(sesion, detalle.id_producto)
         if producto is None:
             raise NoEncontrado(f"El producto {detalle.id_producto} no existe.")
@@ -56,6 +60,8 @@ def buscar(
     hasta: date | None,
     estado_pago: str | None,
 ) -> list[CompraProveedor]:
+    if desde is not None and hasta is not None and desde > hasta:
+        raise ErrorNegocio("La fecha inicial debe ser anterior o igual a la final.")
     return compra_repository.buscar(
         sesion, id_proveedor, desde, hasta, estado_pago
     )
