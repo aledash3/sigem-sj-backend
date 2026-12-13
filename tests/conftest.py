@@ -97,3 +97,13 @@ async def producto(cliente, admin):
         "unidad_medida": "unidad", "stock_minimo": 5, "es_perecible": True,
     })
     return respuesta.json()
+
+
+@pytest.fixture
+async def comprador(cliente, cajero):
+    respuesta = await cliente.post("/api/clientes", headers=cajero, json={
+        "identificacion": "1710034065", "nombre_completo": "Ana Paz",
+        "telefono": "0991112222", "correo": "ana@example.org",
+    })
+    assert respuesta.status_code == 201, respuesta.text
+    return respuesta.json()

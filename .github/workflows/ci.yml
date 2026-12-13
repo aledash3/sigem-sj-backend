@@ -2,7 +2,7 @@ name: Integración continua
 
 on:
   pull_request:
-    branches: [desarrollo, main, feat/proveedores]
+    branches: [desarrollo, main]
   push:
     branches: [desarrollo, main]
 
@@ -83,3 +83,26 @@ jobs:
           persist-credentials: false
       - name: Construir la imagen del backend
         run: docker build --tag sigem-sj-backend:ci .
+      - name: Verificar el arranque de la API con PostgreSQL temporal
+        run: |
+          export POSTGRES_DB=pruebas POSTGRES_USER=pruebas POSTGRES_HOST=db
+          export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          export JWT_SECRETO="$(openssl rand -hex 32)"
+          trap 'docker rm -fv api db || true; docker network rm pruebas || true' EXIT
+          docker network create pruebas
+          docker run -d --name db --network pruebas -e POSTGRES_DB -e POSTGRES_USER \
+            -e POSTGRES_PASSWORD --health-cmd="pg_isready -h 127.0.0.1 -U pruebas" \
+            --health-interval=2s --health-retries=20 postgres:17-alpine
+          timeout 60 bash -c 'until docker inspect -f "{{.State.Health.Status}}" db | grep -qx healthy; do sleep 2; done'
+          docker run -d --name api --network pruebas -p 127.0.0.1:8000:8000 \
+            -e POSTGRES_DB -e POSTGRES_USER -e POSTGRES_HOST -e POSTGRES_PASSWORD \
+            -e JWT_SECRETO sigem-sj-backend:ci
+          if ! curl -fsS --retry 25 --retry-delay 2 --retry-all-errors --max-time 5 \
+              -o "$RUNNER_TEMP/openapi.json" http://127.0.0.1:8000/openapi.json; then
+            docker logs api --tail 50
+            exit 1
+          fi
+          python -c 'import json,sys; assert "/api/clientes" in json.load(sys.stdin)["paths"]' < "$RUNNER_TEMP/openapi.json"
+          docker exec db createdb -U pruebas exclusiva
+          docker exec -e "PRUEBAS_POSTGRESQL_URL=postgresql+psycopg://pruebas:$POSTGRES_PASSWORD@db/exclusiva" \
+            api python -m pytest -p no:cacheprovider -q tests/test_cliente_concurrencia.py tests/test_venta_concurrencia.py

@@ -4,10 +4,7 @@ Ventas coordina el cobro en una sola sesión (guía, acuerdo 01): llama a estas 
 su transacción y no confirma nada por su cuenta. Si cualquiera lanza un ``ErrorNegocio``, la
 venta, el stock y la deuda vuelven a su estado anterior.
 
-Las funciones de Inventario y Caja ya llaman a sus servicios dentro de esta transacción.
-Clientes aún no está integrado y mantiene estas respuestas provisionales:
-
-- Hugo (#6): ``registrar_fiado``, ``revertir_fiado`` y ``datos_facturacion``.
+Inventario, Caja y Clientes delegan en sus servicios dentro de esta transacción.
 """
 
 from decimal import Decimal
@@ -18,9 +15,12 @@ from sqlalchemy.orm import Session
 from app.models.producto import Producto
 from app.models.usuario import Usuario
 from app.models.venta import Venta
-from app.services import caja_service, inventario_service
-from app.services.errores import Conflicto, NoEncontrado
-from app.services.sri import Comprador
+from app.repositories import turno_caja_repository
+from app.services import caja_service, cliente_service, inventario_service
+
+datos_facturacion = cliente_service.datos_facturacion
+registrar_fiado = cliente_service.registrar_fiado
+revertir_fiado = cliente_service.revertir_fiado
 
 
 def validar_turno(sesion: Session, id_turno: int, usuario: Usuario) -> None:
@@ -50,6 +50,11 @@ def revertir_cobro_caja(sesion: Session, venta: Venta, usuario: Usuario) -> bool
     - fiado: no entró dinero (la deuda la revierte Clientes);
     - turno ya cerrado: su arqueo es inmutable y la anulación aparece en el informe de cierres.
     """
+    if venta.medio_pago == "FIADO":
+        # Serializar la anulación con el cierre antes de bloquear productos (DA-02).
+        # Un fiado no implica salida de efectivo.
+        turno_caja_repository.buscar(sesion, venta.id_turno, bloquear=True)
+        return False
     if venta.medio_pago != "EFECTIVO" or venta.total <= 0:
         return False
     return caja_service.registrar_anulacion_venta(sesion, venta.id_turno, usuario, venta.id, venta.total)
@@ -79,24 +84,4 @@ def restituir_stock(sesion: Session, producto: Producto, cantidad: Decimal, id_v
         cantidad,
         usuario,
         referencia=f"VENTA-{id_venta}",
-    )
-
-
-def registrar_fiado(sesion: Session, id_cliente: int, id_venta: int, monto: Decimal, usuario: Usuario) -> None:
-    """Debe lanzar Conflicto si el cliente no existe o el monto supera su crédito disponible.
-
-    PROVISIONAL (#6): rechaza el fiado hasta que exista el módulo de Clientes.
-    """
-    raise Conflicto("El fiado estará disponible cuando se integre el módulo de Clientes (#6).")
-
-
-def revertir_fiado(sesion: Session, id_venta: int, usuario: Usuario) -> None:
-    """Anula la deuda que generó una venta a fiado. PROVISIONAL (#6)."""
-    raise Conflicto("No se puede revertir el fiado hasta integrar el módulo de Clientes (#6).")
-
-
-def datos_facturacion(sesion: Session, id_cliente: int) -> Comprador:
-    """Identificación, nombre y correo del cliente para la factura. PROVISIONAL (#6)."""
-    raise NoEncontrado(
-        "Clientes (#6) aún no está integrado: envíe los datos en cliente_factura."
     )
