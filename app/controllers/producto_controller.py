@@ -14,7 +14,11 @@ from app.schemas.producto_schema import (
 )
 from app.services import producto_service
 
-router = APIRouter(prefix="/api/productos", tags=["Configuración · Productos"])
+router = APIRouter(
+    prefix="/api/productos",
+    tags=["Configuración · Productos"],
+    responses=errores(e422="Filtros, código o identificador de producto inválidos"),
+)
 Sesion = Annotated[Session, Depends(obtener_sesion)]
 PERMISOS = {"e401": "Sin sesión válida", "e403": "Requiere rol ADMINISTRADOR"}
 

@@ -47,8 +47,9 @@ async def test_factura_autorizada_en_simulacion(cliente, cajero, negocio, queso)
     assert comprobante["numero"] == "001-001-000000001"
     assert len(comprobante["clave_acceso"]) == 49
 
-    xml = (await cliente.get(f"/api/comprobantes/{comprobante['id']}/xml", headers=cajero)).text
-    raiz = ET.fromstring(xml)
+    respuesta_xml = await cliente.get(f"/api/comprobantes/{comprobante['id']}/xml", headers=cajero)
+    assert respuesta_xml.headers["content-type"].startswith("application/xml")
+    raiz = ET.fromstring(respuesta_xml.text)
     assert raiz.findtext("infoTributaria/claveAcceso") == comprobante["clave_acceso"]
     assert raiz.findtext("infoFactura/identificacionComprador") == "1710034065"
     assert raiz.findtext("infoFactura/tipoIdentificacionComprador") == "05"

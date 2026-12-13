@@ -15,7 +15,11 @@ from app.schemas.proveedor_schema import (
 )
 from app.services import proveedor_service
 
-router = APIRouter(prefix="/api/proveedores", tags=["Proveedores"])
+router = APIRouter(
+    prefix="/api/proveedores",
+    tags=["Proveedores"],
+    responses=errores(e422="Filtros o identificador de proveedor inválidos"),
+)
 Sesion = Annotated[Session, Depends(obtener_sesion)]
 Gestion = Annotated[Usuario, Depends(requiere_roles(ADMINISTRADOR, BODEGUERO))]
 PERMISOS = {
@@ -48,6 +52,7 @@ def buscar(
     responses=errores(e401="Sin sesión válida", e404="No existe"),
 )
 def obtener(id_proveedor: Annotated[int, Path(gt=0)], sesion: Sesion, _: UsuarioActual) -> ProveedorRespuesta:
+    """Cualquier usuario autenticado puede consultar los datos de contacto y el plazo de pago."""
     return proveedor_service.obtener(sesion, id_proveedor)
 
 

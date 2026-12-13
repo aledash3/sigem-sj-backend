@@ -36,7 +36,7 @@ PERMISOS = {
 @router.get(
     "/lotes",
     summary="Consultar lotes",
-    responses=errores(e401="Sin sesión válida"),
+    responses=errores(e401="Sin sesión válida", e422="Filtros de lote inválidos"),
 )
 def lotes(
     sesion: Sesion,
@@ -158,6 +158,7 @@ def asignar_codigo_barras(
         **PERMISOS,
         e404="Producto inexistente",
         e409="Producto inactivo o código repetido",
+        e422="Lista de productos o cantidad de copias inválida",
     ),
 )
 def etiquetas(
@@ -171,11 +172,19 @@ def etiquetas(
     "/etiquetas/pdf",
     status_code=status.HTTP_201_CREATED,
     summary="Generar etiquetas en PDF",
-    responses=errores(
-        **PERMISOS,
-        e404="Producto inexistente",
-        e409="Producto inactivo o código repetido",
-    ),
+    response_class=Response,
+    responses={
+        201: {
+            "description": "Etiquetas listas para imprimir",
+            "content": {"application/pdf": {"schema": {"type": "string", "format": "binary"}}},
+        },
+        **errores(
+            **PERMISOS,
+            e404="Producto inexistente",
+            e409="Producto inactivo o código repetido",
+            e422="Lista de productos o cantidad de copias inválida",
+        ),
+    },
 )
 def etiquetas_pdf(
     datos: EtiquetaEntrada, sesion: Sesion, actor: Gestion

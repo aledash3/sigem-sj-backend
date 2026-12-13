@@ -298,7 +298,9 @@ async def test_totales_del_turno_excluyen_anuladas(cliente, admin, cajero, queso
 
 async def test_ticket(cliente, admin, cajero, queso):
     creada = (await cliente.post(RUTA, headers=cajero, json=venta("tk-1", [(queso["id"], 2)]))).json()
-    texto = (await cliente.get(f"{RUTA}/{creada['id']}/ticket", headers=cajero)).text
+    ticket = await cliente.get(f"{RUTA}/{creada['id']}/ticket", headers=cajero)
+    assert ticket.headers["content-type"].startswith("text/plain")
+    texto = ticket.text
     assert "Queso" in texto and "13.40" in texto and "6.60" in texto
     assert (await cliente.get(f"{RUTA}/{creada['id']}", headers=cajero)).json()["id_origen"] == "tk-1"
     assert (await cliente.get(f"{RUTA}/99", headers=cajero)).status_code == 404

@@ -96,4 +96,5 @@ async def datos_invalidos(request: Request, error: RequestValidationError):
 
 @app.get("/", tags=["Sistema"], summary="Consultar el estado de la API")
 def consultar_estado() -> dict[str, str]:
+    """Comprueba que la API responde. Esta ruta es pública y no consulta la base de datos."""
     return {"sistema": "SIGEM-SJ", "estado": "en ejecución"}

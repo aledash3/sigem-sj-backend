@@ -26,6 +26,9 @@ async def test_registro_busqueda_y_permisos(cliente, comprador, cajero, bodeguer
         await cliente.post(BASE, headers=cajero, json={**datos, "identificacion": "1710034065001"})
     ).status_code == 201
     assert len((await cliente.get(BASE + "?q=ana", headers=cajero)).json()) == 2
+    busqueda = await cliente.get(BASE, params={"q": "  Ana  "}, headers=cajero)
+    assert busqueda.status_code == 200
+    assert len(busqueda.json()) == 2
     assert (await cliente.get(FICHA, headers=bodeguero)).status_code == 403
     assert (
         await cliente.put(FICHA + "/limite", headers=cajero, json={"limite": 50})

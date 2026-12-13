@@ -25,7 +25,9 @@ def listar_roles(sesion: Sesion, _: SoloAdministrador) -> list[RolRespuesta]:
     return usuario_service.listar_roles(sesion)
 
 
-@router.get("", summary="Listar usuarios", responses=errores(**PERMISOS))
+@router.get(
+    "", summary="Listar usuarios", responses=errores(**PERMISOS, e422="Filtro solo_activos inválido")
+)
 def listar(sesion: Sesion, _: SoloAdministrador, solo_activos: bool = False) -> list[UsuarioRespuesta]:
     """Rol: ADMINISTRADOR (RF-CF-01)."""
     return usuario_service.listar(sesion, solo_activos)
@@ -42,7 +44,11 @@ def registrar(datos: UsuarioEntrada, sesion: Sesion, actor: SoloAdministrador) -
     return usuario_service.registrar(sesion, datos, actor)
 
 
-@router.get("/{id_usuario}", summary="Consultar usuario", responses=errores(**PERMISOS, e404="No existe"))
+@router.get(
+    "/{id_usuario}",
+    summary="Consultar usuario",
+    responses=errores(**PERMISOS, e404="No existe", e422="Identificador de usuario inválido"),
+)
 def obtener(id_usuario: int, sesion: Sesion, _: SoloAdministrador) -> UsuarioRespuesta:
     """Rol: ADMINISTRADOR."""
     return usuario_service.obtener(sesion, id_usuario)

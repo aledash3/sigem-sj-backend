@@ -15,7 +15,3 @@ class CategoriaRespuesta(CategoriaEntrada):
 
     id: int
     tarifa_iva: Decimal
-
-
-class ErrorCategoria(BaseModel):
-    detail: str

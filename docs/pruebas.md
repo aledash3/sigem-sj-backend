@@ -1,0 +1,115 @@
+[SIGEM-SJ](../README.md) / [Documentación](../README.md#documentación) / Pruebas y calidad
+
+# Pruebas y calidad
+
+La suite verifica reglas de negocio, contratos HTTP y operaciones que involucran varios módulos. [GitHub Actions](https://github.com/aledash3/sigem-sj-backend/actions/workflows/ci.yml) ejecuta tres controles en paralelo en los PR hacia `desarrollo` y `main`, y en cada actualización de esas ramas.
+
+## Resultados de referencia
+
+[Commit `24ced62`](https://github.com/aledash3/sigem-sj-backend/commit/24ced62d598bb39e1d763aaa0f1a35d55261d683) · [Ejecución 49153959634](https://github.com/aledash3/sigem-sj-backend/actions/runs/49153959634) · Integración de Inventario en `desarrollo`.
+
+| Comprobación | Resultado observado |
+| --- | --- |
+| Calidad | Ruff aprobó `app` y `tests`. |
+| Suite completa | 217 pruebas aprobadas. |
+| Cobertura de `app.services` | 96,80 % con un mínimo exigido del 70 %. |
+| Proveedores e Inventario en PostgreSQL 18 | 35 pruebas aprobadas. |
+| Construcción y arranque | Imagen construida, API en ejecución y ruta de Clientes presente en OpenAPI. |
+| Concurrencia en el contenedor con PostgreSQL 17 | 3 pruebas aprobadas. |
+
+Los grupos de 35 y 3 casos repiten pruebas en otros entornos. Se cuentan dentro de la suite de referencia. Para evaluar cambios posteriores, consulta el resultado del commit que quieras entregar.
+
+## Ejecución local
+
+Prepara el [entorno de desarrollo](desarrollo.md). Con `uv`, ejecuta desde la raíz del repositorio lo siguiente.
+
+```bash
+uv sync --locked
+uv run --locked ruff check app tests
+uv run --locked python -m pytest -q --cov=app.services --cov-report=term-missing --cov-fail-under=70
+```
+
+Con Compose y la imagen actualizada, los comandos equivalentes son los siguientes.
+
+```bash
+docker compose exec api ruff check app tests
+docker compose exec api python -m pytest -q --cov=app.services --cov-report=term-missing --cov-fail-under=70
+```
+
+Pytest usa SQLite en memoria por defecto. Si faltan las variables de PostgreSQL, se omiten los casos exclusivos de concurrencia. Usa `-rs` para ver los motivos. El porcentaje mide las líneas ejecutadas dentro de `app.services` por toda la suite.
+
+## Qué comprueba cada grupo
+
+| Tipo | Caso | Archivo |
+| --- | --- | --- |
+| Unitarias | Descuentos, IVA, totales y vuelto con decimales. | [Cálculos de venta](../tests/test_venta_calculo.py) |
+| API y permisos | Crear una categoría, rechazar duplicados y verificar cambios de precio por rol. | [Categorías](../tests/test_categoria.py) y [productos](../tests/test_producto.py) |
+| Integración | Recibir mercancía, vender por lotes y anular conservando cantidades y kardex. | [Ventas](../tests/test_venta.py) |
+| Integración | Aplicar abonos a la deuda más antigua y comprobar que Caja registra un solo ingreso. | [Clientes](../tests/test_cliente.py) |
+| Regresión | Conciliar IVA mixto, fiados anulados y los importes exportados. | [Reportes](../tests/test_reportes.py) |
+| Simulación | Conservar el comprobante pendiente y reutilizar su numeración al reintentar. | [Comprobantes](../tests/test_comprobante.py) |
+
+## Concurrencia en PostgreSQL
+
+Usa una base exclusiva de pruebas con permiso para crear esquemas. Configura las variables solo en la sesión de pruebas, con una URL de SQLAlchemy del tipo `postgresql+psycopg://usuario:clave@host:5432/base_pruebas`. Sustituye los campos con tus datos locales.
+
+| Variable | Aplicación |
+| --- | --- |
+| `PRUEBAS_POSTGRESQL_URL` | Habilita los casos simultáneos de Clientes, Ventas e Inventario. |
+| `TEST_DATABASE_URL` | Cambia la base de las pruebas que usan la [fixture común](../tests/conftest.py). Úsala solo para la ejecución específica de Proveedores e Inventario. |
+
+Con `PRUEBAS_POSTGRESQL_URL` definida, ejecuta los tres casos.
+
+```bash
+uv run --locked python -m pytest -q tests/test_cliente_concurrencia.py tests/test_venta_concurrencia.py tests/test_inventario_concurrencia.py
+```
+
+- [Clientes](../tests/test_cliente_concurrencia.py) comprueba que dos cajas respeten juntas el límite de crédito.
+- [Ventas](../tests/test_venta_concurrencia.py) registra y anula ventas simultáneas sobre un mismo producto y turno.
+- [Inventario](../tests/test_inventario_concurrencia.py) recibe a la vez un pedido y su factura. Deben quedar un lote y una entrada, con respuestas `201` y `409`.
+
+En otra sesión con `TEST_DATABASE_URL` definida, ejecuta el grupo de PostgreSQL 18.
+
+```bash
+uv run --locked python -m pytest -q tests/test_proveedor.py tests/test_inventario.py
+```
+
+Cada caso usa un esquema con nombre único y lo elimina al finalizar. El [flujo de CI](../.github/workflows/ci.yml) muestra cómo se separan ambas ejecuciones.
+
+## Rendimiento
+
+Para RNF-02, ejecuta el ensayo local con SQLite en memoria, sin `TEST_DATABASE_URL`.
+
+```bash
+uv run --locked python -m pytest -q -s tests/test_reportes.py::test_rendimiento_mensual
+```
+
+El ensayo prepara 10 000 ventas ficticias y mide por separado las consultas HTTP de ventas, inventario y cierres. Cada una debe terminar en menos de 15 segundos. El cronómetro excluye la carga de datos.
+
+## Integración continua
+
+```mermaid
+flowchart TB
+    A(["PR o actualización de rama"]) --> B["Calidad · Ruff"]
+    A --> C["Pruebas · Pytest"]
+    A --> D["Construcción · Docker"]
+    B --> E{"¿Pasan los tres?"}
+    C --> E
+    D --> E
+    E -->|Sí| F["Controles aprobados"]
+    E -->|No| G["Revisar registros y corregir"]
+    classDef start fill:#153A57,stroke:#517E9D,color:#FFFFFF
+    classDef check fill:#E4EEFC,stroke:#5279A6,color:#193F64
+    classDef pass fill:#D9F4EF,stroke:#178378,color:#0A4843
+    classDef warn fill:#FFF0CE,stroke:#B88527,color:#593D0A
+    class A,E start
+    class B,C,D check
+    class F pass
+    class G warn
+```
+
+En un PR, la [revisión de un compañero](../CONTRIBUTING.md#revisión-e-integración) complementa los tres controles automáticos.
+
+---
+
+[← Desarrollo local](desarrollo.md) · [Índice](../README.md#documentación) · [Guía de contribución →](../CONTRIBUTING.md)

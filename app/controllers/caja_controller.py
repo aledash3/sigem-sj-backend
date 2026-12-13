@@ -36,7 +36,11 @@ def abrir(datos: Apertura, sesion: Sesion, actor: Operador) -> ResumenTurno:
     return caja_service.abrir(sesion, datos, actor)
 
 
-@router.get("/{id_turno}", summary="Consultar el resumen del turno", responses=errores(**TURNO))
+@router.get(
+    "/{id_turno}",
+    summary="Consultar el resumen del turno",
+    responses=errores(**TURNO, e422="Identificador de turno inválido"),
+)
 def consultar(id_turno: int, sesion: Sesion, actor: Operador) -> ResumenTurno:
     """RF-CAJ-05 y 06. El titular y el administrador ven las ventas por medio y el efectivo esperado."""
     return caja_service.consultar(sesion, id_turno, actor)

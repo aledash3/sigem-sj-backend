@@ -20,6 +20,10 @@ def obtener(sesion, cliente_id, bloquear=False):
     return cliente
 
 
+def buscar(sesion, q: str):
+    return repo.buscar(sesion, q.strip())
+
+
 def registrar(sesion, datos):
     try:
         with transaccion(sesion):
