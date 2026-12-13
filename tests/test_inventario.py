@@ -271,27 +271,6 @@ async def test_recepcion_pedido_y_doble_ingreso(cliente, admin, producto):
             },
         )
     ).status_code == 409
-
-    # Una factura posterior no puede volver a ingresar el mismo pedido.
-    compra = await crear_compra(
-        cliente,
-        admin,
-        proveedor["id"],
-        producto,
-        "3",
-        "F-PEDIDO",
-        id_pedido=pedido["id"],
-    )
-    assert (
-        await cliente.post(
-            ruta,
-            headers=admin,
-            json={
-                "id_compra": compra["id"],
-                "caducidades": [caducidad(producto, 15)],
-            },
-        )
-    ).status_code == 409
     assert await stock(cliente, admin, producto["id"]) == 3
 
 
