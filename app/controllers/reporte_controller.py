@@ -81,7 +81,10 @@ def sin_movimiento(
 def ventas(
     desde: Fecha, hasta: Fecha, sesion: Sesion, _: SoloAdministrador, formato: Formato = "json"
 ):
-    """Fechas inclusivas. Solo ventas confirmadas. La utilidad resta el costo histórico de la base sin IVA."""
+    """Suma los importes de cada línea confirmada con su descuento e IVA.
+
+    La utilidad bruta es la base sin IVA menos el costo histórico. Las fechas son inclusivas.
+    """
     return _salida(reporte_service.ventas_producto(sesion, desde, hasta), formato, "ventas")
 
 
@@ -102,7 +105,11 @@ def cierres(
     id_cajero: Positivo = None,
     formato: Formato = "json",
 ):
-    """El cajero ve solo sus cierres. El administrador puede filtrar por cajero o consultar todos."""
+    """El cajero ve sus cierres y el administrador puede consultar todos o filtrar por cajero.
+
+    Los fiados anulados antes del cierre se excluyen del subtotal. Las anulaciones posteriores
+    conservan el arqueo original. Ambas se muestran en la sección de anulaciones.
+    """
     if actor.rol.nombre != ADMINISTRADOR:
         if id_cajero is not None and id_cajero != actor.id:
             raise SinPermiso("Solo puede consultar sus propios cierres.")

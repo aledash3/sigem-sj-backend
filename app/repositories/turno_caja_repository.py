@@ -1,10 +1,8 @@
-from datetime import UTC
-
-from sqlalchemy import String, cast, func, select
+from sqlalchemy import String, cast, func, select, tuple_
 from sqlalchemy.orm import Session
 
 from app.models.caja import MovimientoCaja, TurnoCaja
-from app.models.venta import ANULADA, FIADO, ZONA_ECUADOR, Venta
+from app.models.venta import ANULADA, FIADO, Venta
 
 
 def buscar(sesion: Session, id_turno: int, bloquear: bool = False) -> TurnoCaja | None:
@@ -15,29 +13,35 @@ def buscar(sesion: Session, id_turno: int, bloquear: bool = False) -> TurnoCaja 
     return sesion.scalar(consulta)
 
 
-def totales(sesion: Session, turno: TurnoCaja):
-    """Conservar los cobros originales y excluir solo fiados anulados antes del cierre."""
-    anulada = select(Venta.id).where(
-        Venta.id_turno == turno.id,
-        Venta.medio_pago == FIADO,
-        Venta.estado == ANULADA,
-        cast(Venta.id, String) == MovimientoCaja.id_origen,
+def totales_por_turno(sesion: Session, ids: list[int]):
+    """Caja y Reportes usan el mismo corte para los fiados de cada turno."""
+    m = MovimientoCaja
+    cierre = TurnoCaja.fecha_cierre
+    if sesion.get_bind().dialect.name == "sqlite":
+        # SQLite guarda Caja en UTC y Ventas en hora de Ecuador, sin zona.
+        # Convertir los segundos completos y conservar los microsegundos del cierre.
+        segundos = func.datetime(func.substr(cierre, 1, 19), "-5 hours", type_=String)
+        cierre = segundos + func.substr(cierre, 20)
+    anuladas = (
+        select(Venta.id_turno, cast(Venta.id, String))
+        .join(TurnoCaja, TurnoCaja.id == Venta.id_turno)
+        .where(
+            Venta.id_turno.in_(ids),
+            Venta.medio_pago == FIADO,
+            Venta.estado == ANULADA,
+            TurnoCaja.fecha_cierre.is_(None) | (Venta.fecha_anulacion <= cierre),
+        )
     )
-    cierre = turno.fecha_cierre
-    if cierre is not None:
-        # SQLite omite la zona al guardar. Caja escribe UTC y Ventas hora de Ecuador.
-        if cierre.tzinfo is None:
-            cierre = cierre.replace(tzinfo=UTC).astimezone(ZONA_ECUADOR).replace(tzinfo=None)
-        anulada = anulada.where(Venta.fecha_anulacion <= cierre)
     fiado_anulado = (
-        (MovimientoCaja.tipo == "VENTA")
-        & (MovimientoCaja.medio_pago == FIADO)
-        & anulada.exists()
+        (m.tipo == "VENTA")
+        & (m.medio_pago == FIADO)
+        & m.id_origen.is_not(None)
+        & tuple_(m.id_turno, m.id_origen).in_(anuladas)
     )
     return sesion.execute(
-        select(MovimientoCaja.tipo, MovimientoCaja.medio_pago, func.sum(MovimientoCaja.monto))
-        .where(MovimientoCaja.id_turno == turno.id, ~fiado_anulado)
-        .group_by(MovimientoCaja.tipo, MovimientoCaja.medio_pago)
+        select(m.id_turno, m.tipo, m.medio_pago, func.sum(m.monto))
+        .where(m.id_turno.in_(ids), ~fiado_anulado)
+        .group_by(m.id_turno, m.tipo, m.medio_pago)
     ).all()
 
 
