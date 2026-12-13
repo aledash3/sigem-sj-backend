@@ -9,7 +9,7 @@ from app.services import sri
 from tests.apoyo_ventas import RUTA, abrir_turno, crear_producto, poner_stock, venta
 
 pytestmark = pytest.mark.anyio
-COMPRADOR = {"identificacion": "1712345678", "razon_social": "Cliente de Prueba", "correo": "cliente@example.org"}
+COMPRADOR = {"identificacion": "1710034065", "razon_social": "Cliente de Prueba", "correo": "cliente@example.org"}
 
 
 @pytest.fixture(autouse=True)
@@ -50,7 +50,7 @@ async def test_factura_autorizada_en_simulacion(cliente, cajero, negocio, queso)
     xml = (await cliente.get(f"/api/comprobantes/{comprobante['id']}/xml", headers=cajero)).text
     raiz = ET.fromstring(xml)
     assert raiz.findtext("infoTributaria/claveAcceso") == comprobante["clave_acceso"]
-    assert raiz.findtext("infoFactura/identificacionComprador") == "1712345678"
+    assert raiz.findtext("infoFactura/identificacionComprador") == "1710034065"
     assert raiz.findtext("infoFactura/tipoIdentificacionComprador") == "05"
     assert Decimal(raiz.findtext("infoFactura/importeTotal")) == Decimal("13.40")
     assert raiz.findtext("infoFactura/totalConImpuestos/totalImpuesto/codigoPorcentaje") == "4"
@@ -111,3 +111,60 @@ async def test_factura_sin_datos_del_negocio_o_del_cliente(cliente, cajero, moto
 async def test_comprobante_inexistente(cliente, cajero):
     assert (await cliente.get("/api/comprobantes/9", headers=cajero)).status_code == 404
     assert (await cliente.post("/api/comprobantes/9/envio", headers=cajero)).status_code == 404
+
+
+# --- Revisión del PR: RN-VEN-03 y RF-VEN-10 ----------------------------------------------------
+
+@pytest.mark.parametrize("cambio", [
+    {"identificacion": "1712345678"},       # dígito verificador incorrecto
+    {"identificacion": "9912345678"},       # provincia inexistente
+    {"identificacion": "1710034065000"},    # RUC con establecimiento 000
+    {"identificacion": "ABC1234567"},
+    {"correo": None},
+    {"correo": "sin-arroba"},
+])
+async def test_datos_de_facturacion_invalidos(cliente, cajero, negocio, queso, cambio):
+    comprador = {k: v for k, v in {**COMPRADOR, **cambio}.items() if v is not None}
+    datos = venta("fi-1", [(queso["id"], 1)], solicita_factura=True, cliente_factura=comprador)
+    assert (await cliente.post(RUTA, headers=cajero, json=datos)).status_code == 422
+    assert (await cliente.get(RUTA, headers=cajero)).json() == []
+
+
+@pytest.mark.parametrize("identificacion, tipo", [("1710034065001", "04"), ("1790012345001", "04"),
+                                                  ("0926687856", "05")])
+async def test_ruc_y_cedula_validos(cliente, cajero, negocio, queso, identificacion, tipo):
+    datos = venta("fi-2", [(queso["id"], 1)], solicita_factura=True,
+                  cliente_factura={**COMPRADOR, "identificacion": identificacion})
+    creada = (await cliente.post(RUTA, headers=cajero, json=datos)).json()
+    xml = (await cliente.get(f"/api/comprobantes/{creada['comprobante']['id']}/xml", headers=cajero)).text
+    assert ET.fromstring(xml).findtext("infoFactura/tipoIdentificacionComprador") == tipo
+
+
+async def test_datos_de_clientes_tambien_se_validan(cliente, cajero, negocio, queso, monkeypatch):
+    from app.services import venta_integraciones
+
+    datos = venta("fi-3", [(queso["id"], 1)], solicita_factura=True, id_cliente=1)
+    monkeypatch.setattr(venta_integraciones, "datos_facturacion",
+                        lambda s, i: sri.Comprador("1712345678", "Cliente", "c@example.org"))
+    assert (await cliente.post(RUTA, headers=cajero, json=datos)).status_code == 422
+    monkeypatch.setattr(venta_integraciones, "datos_facturacion",
+                        lambda s, i: sri.Comprador("1710034065", "Cliente", None))
+    respuesta = await cliente.post(RUTA, headers=cajero, json=datos)
+    assert respuesta.status_code == 422 and "correo" in respuesta.json()["detail"]
+
+
+async def test_secuencial_es_el_siguiente_numero_de_configuracion(cliente, admin, cajero, negocio, queso):
+    await cliente.patch("/api/parametros", headers=admin, json={"parametros": [
+        {"clave": "secuencial_factura", "valor": "25"}, {"clave": "ambiente_sri", "valor": "2"}]})
+    creada = (await cliente.post(RUTA, headers=cajero, json=factura("fs-1", queso["id"]))).json()
+    assert creada["comprobante"]["numero"] == "001-001-000000025"
+    assert creada["comprobante"]["clave_acceso"][23] == "2"  # ambiente de producción
+    parametros = {p["clave"]: p["valor"] for p in (await cliente.get("/api/parametros", headers=admin)).json()}
+    assert parametros["secuencial_factura"] == "26"
+
+
+async def test_secuencial_inicia_en_uno_si_no_esta_configurado(cliente, admin, cajero, negocio, queso):
+    creada = (await cliente.post(RUTA, headers=cajero, json=factura("fs-2", queso["id"]))).json()
+    assert creada["comprobante"]["numero"] == "001-001-000000001"
+    parametros = {p["clave"]: p["valor"] for p in (await cliente.get("/api/parametros", headers=admin)).json()}
+    assert parametros["secuencial_factura"] == "2"

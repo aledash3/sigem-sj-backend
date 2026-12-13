@@ -37,6 +37,7 @@ from app.schemas.venta_schema import (
 from app.services import bitacora_service, comprobante_service, promocion_service
 from app.services import venta_integraciones as integraciones
 from app.services.errores import Conflicto, ErrorNegocio, NoEncontrado
+from app.services.identificacion import validar_identificacion
 from app.services.sri import Comprador
 from app.services.venta_calculo import (
     CERO,
@@ -97,23 +98,50 @@ def cotizar(sesion: Session, carrito: CarritoEntrada) -> CotizacionRespuesta:
 
 
 def _comprador(sesion: Session, datos: VentaEntrada) -> Comprador:
+    """RN-VEN-03. También valida los datos que entregue Clientes (#6)."""
     if datos.cliente_factura:
-        return Comprador(**datos.cliente_factura.model_dump())
-    if datos.id_cliente:
-        return integraciones.datos_facturacion(sesion, datos.id_cliente)
-    raise ErrorNegocio("Para emitir factura indique id_cliente o cliente_factura.")
+        comprador = Comprador(**datos.cliente_factura.model_dump())
+    elif datos.id_cliente:
+        comprador = integraciones.datos_facturacion(sesion, datos.id_cliente)
+    else:
+        raise ErrorNegocio("Para emitir factura indique id_cliente o cliente_factura.")
+    try:
+        validar_identificacion(comprador.identificacion)
+    except ValueError as error:
+        raise ErrorNegocio(str(error)) from error
+    if not comprador.correo:
+        raise ErrorNegocio("correo: es obligatorio para enviar la factura electrónica.")
+    return comprador
 
 
 def _misma_venta(venta: Venta, datos: VentaEntrada) -> bool:
+    """DA-01: un reenvío solo es válido si describe exactamente la misma operación."""
     guardadas = {d.id_producto: Decimal(d.cantidad) for d in venta.detalles}
-    return (venta.id_turno == datos.id_turno and venta.medio_pago == datos.medio_pago
-            and guardadas == _agrupar(datos.detalles))
+    misma_cabecera = (
+        (venta.id_turno, venta.medio_pago, venta.id_cliente, venta.referencia_pago)
+        == (datos.id_turno, datos.medio_pago, datos.id_cliente, datos.referencia_pago)
+        and guardadas == _agrupar(datos.detalles)
+        and (venta.tipo_comprobante == FACTURA) == datos.solicita_factura
+    )
+    if not misma_cabecera:
+        return False
+    if datos.medio_pago == EFECTIVO and Decimal(venta.monto_recibido) != datos.monto_recibido:
+        return False
+    if datos.cliente_factura and venta.comprobante:
+        guardado = venta.comprobante
+        enviado = datos.cliente_factura
+        return (guardado.identificacion_comprador, guardado.razon_social_comprador,
+                guardado.correo_comprador) == (enviado.identificacion, enviado.razon_social, enviado.correo)
+    return True
 
 
 def _repetida(venta: Venta, datos: VentaEntrada) -> Venta:
     """DA-01: reenviar la misma venta devuelve la original sin cobrar ni descontar otra vez."""
     if not _misma_venta(venta, datos):
-        raise Conflicto(f"El id_origen {datos.id_origen} ya corresponde a otra venta.")
+        raise Conflicto(
+            f"El id_origen {datos.id_origen} ya se usó en una venta con otro contenido "
+            "(productos, pago, cliente o datos de facturación)."
+        )
     return venta
 
 
@@ -218,6 +246,7 @@ def anular(sesion: Session, id_venta: int, motivo: str, administrador: Usuario) 
                                           venta.id, administrador)
         if venta.medio_pago == FIADO:
             integraciones.revertir_fiado(sesion, venta.id, administrador)
+        devolucion_en_caja = integraciones.revertir_cobro_caja(sesion, venta, administrador)
         if venta.comprobante and venta.comprobante.estado == PENDIENTE:
             # Aún no se envió al SRI: se retira. Una factura ya AUTORIZADA requiere nota de crédito.
             venta.comprobante.estado = ANULADO
@@ -230,7 +259,8 @@ def anular(sesion: Session, id_venta: int, motivo: str, administrador: Usuario) 
             sesion, administrador.id, "venta", "ANULAR",
             {"id": venta.id, "estado": CONFIRMADA, "total": venta.total},
             {"id": venta.id, "estado": ANULADA, "motivo": motivo,
-             "unidades_repuestas": {d.id_producto: d.cantidad for d in venta.detalles}},
+             "unidades_repuestas": {d.id_producto: d.cantidad for d in venta.detalles},
+             "egreso_en_caja": devolucion_en_caja},
         )
     return obtener(sesion, id_venta)
 

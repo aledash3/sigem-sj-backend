@@ -19,12 +19,13 @@ RF-VEN-01 a RF-VEN-13. Responsable: Antony Cajamarca. Rama: `feat/ventas`, integ
 
 1. **El precio incluye IVA.** `Producto.precio_venta` es el precio final de la etiqueta (PVP). Por línea: total = precio × cantidad − descuento; base = total / (1 + IVA); IVA = total − base, con redondeo a dos decimales. Así, "dos unidades a $6,70 finales" cobran exactamente $13,40. **Hay que confirmarlo con Patricio (#1) y Alan (#3, etiquetas).**
 2. **Una sola transacción.** Ventas llama a Inventario, Caja y Clientes desde `app/services/venta_integraciones.py`, sin confirmar nada por su cuenta. Si una función lanza `ErrorNegocio`, se revierten la venta, el stock y la deuda.
-3. **Idempotencia (DA-01).** `id_origen` es único. Si llega un reenvío con el mismo contenido, se devuelve la venta original. Si el contenido cambia, se responde 409.
+3. **Idempotencia (DA-01).** `id_origen` es único. Un reenvío idéntico devuelve la venta original (200). Si cambia cualquier dato de la operación (productos, cantidades, turno, medio de pago, monto recibido, referencia, cliente, tipo de comprobante o datos de facturación), responde 409.
 4. **Concurrencia.** Las filas de producto se bloquean (`FOR UPDATE OF producto`, en orden de ID) antes de descontar. El secuencial de factura se bloquea en `parametro_sistema` y además lo protege el índice único `uq_comprobante_numero`.
-5. **El SRI va aparte (DA-05).** La factura se crea PENDIENTE en la misma transacción que la venta. El envío ocurre después del cobro. Si falla, queda PENDIENTE y el reintento usa la misma clave y el mismo número.
-6. **Caja (#5) integrada.** Cada venta exige el turno ABIERTO del propio cajero (404, 403 o 409) y registra en la misma transacción un movimiento `VENTA` por el total cobrado, sin el vuelto, con `caja_service.registrar_venta`.
-7. **Columnas de la SDD para Reportes (#7).** `venta.subtotal` (base sin IVA), `venta.valor_iva`, `detalle_venta.subtotal_linea` (base sin IVA de la línea) y `costo_unitario`. Las anuladas tienen `estado = 'ANULADA'`.
-8. **El costo no se expone.** `DetalleVenta.costo_unitario` se guarda para Reportes, pero ninguna respuesta de Ventas lo devuelve.
+5. **Datos del comprador (RN-VEN-03).** Cédula (módulo 10) o RUC válidos y correo obligatorio, tanto si llegan en `cliente_factura` como desde Clientes (#6). La validación está en `app/services/identificacion.py`, reutilizable por Clientes.
+6. **El SRI va aparte (DA-05).** La factura se crea PENDIENTE en la misma transacción que la venta. El envío ocurre después del cobro. Si falla, queda PENDIENTE y el reintento usa la misma clave y el mismo número.
+7. **Caja (#5) integrada.** Cada venta exige el turno ABIERTO del propio cajero (404, 403 o 409) y registra en la misma transacción un movimiento `VENTA` por el total cobrado, sin el vuelto, con `caja_service.registrar_venta`.
+8. **Columnas de la SDD para Reportes (#7).** `venta.subtotal` (base sin IVA), `venta.valor_iva`, `detalle_venta.subtotal_linea` (base sin IVA de la línea) y `costo_unitario`. Las anuladas tienen `estado = 'ANULADA'`.
+9. **El costo no se expone.** `DetalleVenta.costo_unitario` se guarda para Reportes, pero ninguna respuesta de Ventas lo devuelve.
 
 ## Qué reemplaza cada compañero en `venta_integraciones.py`
 
@@ -39,12 +40,12 @@ Al integrar, se mantiene la firma y se cambia solo el cuerpo. Las pruebas de `te
 
 ## Parámetros que usa (de `/api/parametros`)
 
-`ruc` y `razon_social` (obligatorios para facturar), `direccion`, `establecimiento` (001), `punto_emision` (001), `ambiente_sri` (1 = pruebas) y `secuencial_factura` (último número emitido; se actualiza solo).
+`ruc` y `razon_social` (obligatorios para facturar), `direccion`, `establecimiento` (001), `punto_emision` (001), `ambiente_sri` (1 = pruebas, 2 = producción; añadido al catálogo de Configuración) y `secuencial_factura`: el **siguiente** número que se emitirá, como lo define Configuración. Si no está configurado, empieza en 1; cada factura lo avanza en uno.
 
 ## Pendiente
 
 - **SRI simulado.** `sri.enviar` autoriza siempre y marca `simulado=true`. Falta lo siguiente: firma XAdES-BES con el certificado .p12, validación contra el XSD oficial y el cliente SOAP de recepción y autorización.
 - La anulación de una factura ya AUTORIZADA requiere una nota de crédito (fuera del alcance de esta versión). Una factura PENDIENTE pasa a ANULADO.
 - `id_cliente` todavía no es clave foránea: lo será cuando exista la tabla `cliente` (#6).
-- **Anulación y caja:** anular no descuenta el movimiento `VENTA` del turno. Reportes muestra la anulación aparte en el cierre. Hay que acordar con David si la devolución en efectivo debe registrarse como egreso del turno.
+- **Anulación y caja (RF-VEN-12/13):** al anular una venta en efectivo con su turno abierto se registra un `EGRESO` por la devolución (`caja_service.registrar_anulacion_venta`), y el arqueo vuelve a cuadrar. Transferencia, QR y fiado no mueven efectivo. Con el turno cerrado no se modifica el arqueo y la anulación aparece en el informe de cierres; una devolución posterior en efectivo la registra el cajero como egreso de su turno actual.
 - Las pruebas de Reportes crean tablas simuladas de ventas; ahora retiran antes las reales en su base aislada. Conviene que pasen a usar las tablas reales.

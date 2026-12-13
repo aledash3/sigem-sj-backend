@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.models.producto import Producto
 from app.models.usuario import Usuario
+from app.models.venta import Venta
 from app.services import caja_service
 from app.services.errores import Conflicto, NoEncontrado
 from app.services.sri import Comprador
@@ -40,6 +41,20 @@ def registrar_cobro_caja(sesion: Session, id_turno: int, usuario: Usuario, id_ve
     """
     if monto > 0:
         caja_service.registrar_venta(sesion, id_turno, usuario, id_venta, monto, medio_pago)
+
+
+def revertir_cobro_caja(sesion: Session, venta: Venta, usuario: Usuario) -> bool:
+    """Caja (#5), RF-VEN-12/13: al anular una venta en EFECTIVO se devuelve el dinero, así que se
+    registra un EGRESO en el turno de la venta si sigue abierto. El efectivo esperado del arqueo
+    vuelve a cuadrar. Devuelve False si no hubo movimiento:
+
+    - transferencia o QR: el reembolso no sale de la gaveta;
+    - fiado: no entró dinero (la deuda la revierte Clientes);
+    - turno ya cerrado: su arqueo es inmutable y la anulación aparece en el informe de cierres.
+    """
+    if venta.medio_pago != "EFECTIVO" or venta.total <= 0:
+        return False
+    return caja_service.registrar_anulacion_venta(sesion, venta.id_turno, usuario, venta.id, venta.total)
 
 
 def bloquear_productos(sesion: Session, ids: list[int]) -> dict[int, Producto]:

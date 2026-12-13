@@ -2,9 +2,10 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from app.models.venta import MEDIOS_PAGO
+from app.services.identificacion import validar_identificacion
 
 Dinero = {"ge": 0, "max_digits": 12, "decimal_places": 2}
 MedioPago = Literal[MEDIOS_PAGO]  # type: ignore[valid-type]
@@ -26,9 +27,16 @@ class CarritoEntrada(Entrada):
 
 
 class ClienteFactura(Entrada):
-    identificacion: str = Field(pattern=r"^(\d{10}|\d{13}|[A-Za-z0-9]{5,13})$", examples=["1712345678"])
+    """RN-VEN-03: cédula o RUC válidos y correo obligatorio para enviar la factura electrónica."""
+
+    identificacion: str = Field(min_length=10, max_length=13, examples=["1710034065"])
     razon_social: str = Field(min_length=1, max_length=300, examples=["Cliente de prueba"])
-    correo: str | None = Field(default=None, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$", max_length=120)
+    correo: EmailStr = Field(max_length=120, examples=["cliente@example.org"])
+
+    @field_validator("identificacion")
+    @classmethod
+    def validar_identificacion(cls, valor: str) -> str:
+        return validar_identificacion(valor)
 
 
 class VentaEntrada(CarritoEntrada):

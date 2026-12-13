@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import pytest
 
-from app.services import sri
+from app.services import identificacion, sri
 from app.services.venta_calculo import calcular_linea, calcular_vuelto, redondear, totalizar
 
 
@@ -76,3 +76,25 @@ def test_clave_de_acceso():
                                                   ("9999999999999", "07"), ("AB12345", "06")])
 def test_tipo_identificacion(identificacion, tipo):
     assert sri.tipo_identificacion(identificacion) == tipo
+
+
+@pytest.mark.parametrize("numero, valido", [
+    ("1710034065", True), ("0926687856", True), ("3050000006", False), ("1712345678", False),
+    ("2510034065", False), ("1760034065", False), ("171003406", False),
+])
+def test_cedula(numero, valido):
+    assert identificacion.cedula_valida(numero) is valido
+
+
+@pytest.mark.parametrize("numero, valido", [
+    ("1710034065001", True), ("1790012345001", True), ("1760001550001", True),
+    ("1710034065000", False), ("1790012345000", False), ("1760001550000", False),
+    ("1770012345001", False), ("1712345678001", False),
+])
+def test_ruc(numero, valido):
+    assert identificacion.ruc_valido(numero) is valido
+
+
+def test_validar_identificacion_mensaje():
+    with pytest.raises(ValueError, match="cédula de 10 dígitos o un RUC de 13"):
+        identificacion.validar_identificacion("123")

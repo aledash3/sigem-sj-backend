@@ -7,8 +7,11 @@ from app.models.comprobante_sri import AUTORIZADO, PENDIENTE, RECHAZADO, Comprob
 from app.models.parametro_sistema import ParametroSistema
 from app.models.venta import Venta, ahora_ecuador
 from app.repositories import venta_repository
+from app.schemas.parametro_schema import CATALOGO_PARAMETROS
 from app.services import parametro_service, sri
 from app.services.errores import Conflicto, ErrorNegocio, NoEncontrado
+
+MAXIMO_SECUENCIAL = 999_999_999
 
 
 def emisor(sesion: Session) -> sri.Emisor:
@@ -28,16 +31,19 @@ def emisor(sesion: Session) -> sri.Emisor:
 
 
 def _siguiente_secuencial(sesion: Session) -> int:
-    """`secuencial_factura` guarda el último número emitido. Se bloquea la fila para que dos
-    facturas simultáneas no reciban el mismo número (además lo impide uq_comprobante_numero)."""
+    """RF-VEN-10. `secuencial_factura` es el SIGUIENTE número que se emitirá, como lo define
+    Configuración (#1). Se usa y se avanza en uno. Se bloquea la fila para que dos facturas
+    simultáneas no reciban el mismo número (además lo impide uq_comprobante_numero)."""
     parametro = venta_repository.bloquear_parametro(sesion, "secuencial_factura")
     if parametro is None:
-        parametro = ParametroSistema(clave="secuencial_factura", valor="0",
-                                     descripcion="Último secuencial de factura emitido")
+        parametro = ParametroSistema(clave="secuencial_factura", valor="1",
+                                     descripcion=CATALOGO_PARAMETROS["secuencial_factura"].descripcion)
         sesion.add(parametro)
-    siguiente = int(parametro.valor) + 1
-    parametro.valor = str(siguiente)
-    return siguiente
+    actual = int(parametro.valor)
+    if actual > MAXIMO_SECUENCIAL:
+        raise ErrorNegocio("Se agotó la numeración de facturas: configure otro punto de emisión.")
+    parametro.valor = str(actual + 1)
+    return actual
 
 
 def crear_para_venta(sesion: Session, venta: Venta, comprador: sri.Comprador) -> ComprobanteSRI:
