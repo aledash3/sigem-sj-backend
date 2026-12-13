@@ -177,6 +177,8 @@ La compra queda con `estado_recepcion = RECIBIDA`. Si la compra referencia un pe
 
 `Producto.precio_venta` es el precio final con IVA incluido. Por eso la etiqueta lo imprime tal cual. El PDF dibuja un código de barras gráfico escaneable: EAN-13 cuando el código es válido y Code128 cuando el código externo no supera el dígito verificador. Los códigos internos generados son EAN-13 válidos con prefijo `200`; los códigos suministrados solo deben ser únicos y tener 13 dígitos.
 
+Validación de entrada: los identificadores deben ser mayores que cero, las cantidades mayores que cero y cada recepción o solicitud de etiquetas admite hasta 100 elementos. El reintegro no puede superar la cantidad de la salida original y las cantidades nunca dejan stock ni lotes negativos.
+
 La [prueba del issue #3](tests/test_inventario.py) reproduce la aceptación: parte de 10 unidades, recibe 20, intenta consumir 31 sin alterar las 30 existentes ni crear una salida, y luego comprueba el orden FEFO, los ajustes, el reintegro multilote, la sincronización pedido/factura, las alertas y las etiquetas con código de barras.
 
 ## Probar el ejemplo de categorías
