@@ -16,7 +16,7 @@ class ClienteEntrada(Entrada):
     )
     nombre_completo: str = Field(min_length=1, max_length=150)
     telefono: str = Field(pattern=r"^\+?[0-9]{7,15}$")
-    correo: EmailStr
+    correo: EmailStr = Field(max_length=120)
 
     @field_validator("identificacion")
     @classmethod

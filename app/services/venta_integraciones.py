@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from app.models.producto import Producto
 from app.models.usuario import Usuario
 from app.models.venta import Venta
+from app.repositories import turno_caja_repository
 from app.services import caja_service, cliente_service
 from app.services.errores import Conflicto
 
@@ -54,6 +55,11 @@ def revertir_cobro_caja(sesion: Session, venta: Venta, usuario: Usuario) -> bool
     - fiado: no entró dinero (la deuda la revierte Clientes);
     - turno ya cerrado: su arqueo es inmutable y la anulación aparece en el informe de cierres.
     """
+    if venta.medio_pago == "FIADO":
+        # Serializar la anulación con el cierre antes de bloquear productos (DA-02).
+        # Un fiado no implica salida de efectivo.
+        turno_caja_repository.buscar(sesion, venta.id_turno, bloquear=True)
+        return False
     if venta.medio_pago != "EFECTIVO" or venta.total <= 0:
         return False
     return caja_service.registrar_anulacion_venta(sesion, venta.id_turno, usuario, venta.id, venta.total)

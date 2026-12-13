@@ -118,3 +118,59 @@ async def test_mora_anulacion_y_preferencias(cliente, cajero, admin, motor, tien
     assert (
         await cliente.get(f"{FICHA}/compras?hasta={hoy - timedelta(days=1)}", headers=cajero)
     ).json() == []
+
+
+@pytest.mark.parametrize(("longitud", "estado"), [(120, 201), (121, 422)])
+async def test_limite_correo_facturacion(cliente, cajero, longitud, estado):
+    dominio = "@" + "a" * 50 + ".example.org"
+    correo = "b" * (longitud - len(dominio)) + dominio
+    datos = {
+        "identificacion": "1710034065",
+        "nombre_completo": "Ana Paz",
+        "telefono": "0991112222",
+        "correo": correo,
+    }
+    respuesta = await cliente.post(BASE, headers=cajero, json=datos)
+    assert respuesta.status_code == estado, respuesta.text
+    if estado == 201:
+        assert respuesta.json()["correo"] == correo
+    else:
+        assert "correo" in respuesta.json()["detail"]
+
+
+@pytest.mark.parametrize("cerrar_antes", [False, True])
+async def test_anular_fiado_conserva_movimiento_y_arqueo(
+    cliente, admin, cajero, tienda, motor, cerrar_antes
+):
+    creada = await fiar(cliente, cajero, tienda, "anular-35", 7)
+    turno = "/api/caja/turnos/1"
+    arqueo = {"efectivo_contado": "50.00", "transferencias_verificadas": "0.00"}
+    inicial = (await cliente.get(turno, headers=cajero)).json()
+    assert Decimal(inicial["ventas_fiado"]) == 35
+    if cerrar_antes:
+        cierre = await cliente.post(f"{turno}/cierre", headers=cajero, json=arqueo)
+        assert cierre.is_success, cierre.text
+
+    respuesta = await cliente.post(
+        f"{RUTA}/{creada['id']}/anulacion", headers=admin, json={"motivo": "Venta duplicada"}
+    )
+    assert respuesta.status_code == 200, respuesta.text
+    ventas = (await cliente.get(f"{RUTA}/turnos/1/totales", headers=cajero)).json()
+    caja = (await cliente.get(turno, headers=cajero)).json()
+    assert Decimal(ventas["por_medio_pago"]["FIADO"]) == 0
+    assert Decimal((await cliente.get(FICHA, headers=cajero)).json()["saldo"]) == 0
+    assert Decimal(caja["efectivo_esperado"]) == 50
+    assert Decimal(caja["egresos"]) == 0
+    if cerrar_antes:
+        assert caja == cierre.json()
+    else:
+        assert Decimal(caja["ventas_fiado"]) == 0
+        cierre = await cliente.post(f"{turno}/cierre", headers=cajero, json=arqueo)
+        assert cierre.is_success, cierre.text
+        assert Decimal(cierre.json()["ventas_fiado"]) == 0
+
+    with Session(motor) as sesion:
+        movimiento = sesion.scalars(select(MovimientoCaja)).one()
+        assert movimiento.id_origen == str(creada["id"])
+        assert movimiento.tipo == "VENTA" and movimiento.medio_pago == "FIADO"
+        assert movimiento.monto == 35
