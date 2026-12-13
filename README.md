@@ -298,12 +298,14 @@ El equipo utilizó herramientas de IA generativa para desarrollar, revisar y pro
 | David Cruz | OpenAI | Codex | Caja | [#11](https://github.com/aledash3/sigem-sj-backend/pull/11) |
 | David Cruz | OpenAI | Codex | Reportes | [#12](https://github.com/aledash3/sigem-sj-backend/pull/12) |
 | Patricio Proaño | Anthropic | Claude Code | Configuración | [#8](https://github.com/aledash3/sigem-sj-backend/pull/8) |
+| Antony Cajamarca | Anthropic | Claude | Ventas | [#14](https://github.com/aledash3/sigem-sj-backend/pull/14) |
 
 ### Alcance del uso de IA
 
 | Integrante | Actividades asistidas | Métodos de verificación |
 | --- | --- | --- |
 | David Cruz | Inicialización del repositorio, implementación de Caja y Reportes, gestión de dependencias con uv, integración continua, pruebas y documentación. | Ruff, Pytest, PostgreSQL, Docker y GitHub Actions. |
+| Antony Cajamarca | Implementación de Ventas (cálculo de IVA y vuelto, cobro idempotente, promociones, anulación, factura SRI simulada), integración con Caja y Reportes, correcciones de la revisión del PR #14 (idempotencia, identificación del comprador, secuencial de facturas y reversión en caja), pruebas y documentación. | Ruff, Pytest, PostgreSQL, Docker, Swagger y GitHub Actions. |
 | Patricio Proaño | Correcciones solicitadas en la revisión del PR #8 sobre herencia del IVA, campos nulos, tipos y rangos de parámetros, validación de `JWT_SECRETO`, inmutabilidad de la bitácora y estilo del código. | Ruff, Pytest, PostgreSQL y GitHub Actions. |
 
 ### Responsabilidad académica

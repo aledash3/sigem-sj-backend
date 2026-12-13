@@ -122,6 +122,32 @@ def registrar_abono(
     _registrar_cobro(sesion, id_turno, actor, "ABONO", id_abono, monto, "EFECTIVO")
 
 
+def registrar_anulacion_venta(
+    sesion: Session, id_turno: int, actor: Usuario, id_venta: int, monto: Decimal
+) -> bool:
+    """Ventas (#4) llama al anular una venta en efectivo. No hace commit.
+
+    Registra un EGRESO por la devolución en el turno de la venta si sigue ABIERTO y devuelve True.
+    Lo autoriza el administrador que anula, aunque no sea el titular del turno. Con el turno
+    CERRADO devuelve False: el arqueo no cambia y Reportes lista la anulación en el cierre.
+    """
+    turno = repositorio.buscar(sesion, id_turno, bloquear=True)
+    if turno is None:
+        raise NoEncontrado("El turno de la venta no existe.")
+    if turno.estado != "ABIERTO":
+        return False
+    repositorio.guardar(sesion, MovimientoCaja(
+        id_turno=id_turno,
+        id_usuario=actor.id,
+        tipo="EGRESO",
+        concepto=f"ANULACION venta {id_venta}",
+        monto=monto,
+        medio_pago="EFECTIVO",
+        id_origen=f"anulacion-{id_venta}",
+    ))
+    return True
+
+
 def cerrar(sesion: Session, id_turno: int, actor: Usuario, datos: Arqueo) -> ResumenTurno:
     with transaccion(sesion):
         turno = _turno(sesion, id_turno, actor, escribir=True)

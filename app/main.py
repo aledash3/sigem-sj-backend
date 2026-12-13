@@ -9,13 +9,16 @@ from app.controllers import (
     categoria_controller,
     compra_controller,
     inventario_controller,
+    comprobante_controller,
     parametro_controller,
     pedido_controller,
     producto_controller,
+    promocion_controller,
     proveedor_controller,
     reporte_controller,
     sesion_controller,
     usuario_controller,
+    venta_controller,
 )
 from app.database import obtener_motor
 from app.esquema import preparar_base_datos
@@ -50,6 +53,9 @@ for controlador in (
     inventario_controller,
     caja_controller,
     reporte_controller,
+    venta_controller,
+    promocion_controller,
+    comprobante_controller,
 ):
     app.include_router(controlador.router)
 
