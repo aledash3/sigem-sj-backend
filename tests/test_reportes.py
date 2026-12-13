@@ -13,6 +13,8 @@ from app.models.caja import MovimientoCaja, TurnoCaja
 from app.models.categoria import Categoria
 from app.models.producto import Producto
 from app.models.usuario import Usuario
+from app.models.venta import ahora_ecuador
+from tests.apoyo_ventas import abrir_turno, crear_producto, poner_stock, venta
 from tests.conftest import crear_usuario
 
 pytestmark = pytest.mark.anyio
@@ -91,25 +93,26 @@ def fuentes(motor, admin):
             "DROP TABLE IF EXISTS comprobante_sri",
             "DROP TABLE IF EXISTS detalle_venta",
             "DROP TABLE IF EXISTS venta",
-            """CREATE TEMPORARY TABLE venta (id_venta INTEGER PRIMARY KEY, id_turno INTEGER, id_cliente INTEGER,
+            """CREATE TEMPORARY TABLE venta (id INTEGER PRIMARY KEY, id_turno INTEGER, id_cliente INTEGER,
                fecha_hora TIMESTAMP, estado TEXT, medio_pago TEXT, subtotal NUMERIC(12,2),
-               valor_iva NUMERIC(12,2), total NUMERIC(12,2))""",
+               valor_iva NUMERIC(12,2), total NUMERIC(12,2), fecha_anulacion TIMESTAMP)""",
             """CREATE TEMPORARY TABLE detalle_venta (id_venta INTEGER, id_producto INTEGER, cantidad NUMERIC(12,3),
-               costo_unitario NUMERIC(12,2), subtotal_linea NUMERIC(12,2))""",
+               costo_unitario NUMERIC(12,2), subtotal_linea NUMERIC(12,2), total NUMERIC(12,2))""",
             "CREATE TEMPORARY TABLE cliente (id_cliente INTEGER PRIMARY KEY, nombre_completo TEXT)",
             "CREATE TEMPORARY TABLE comprobante_sri (id_venta INTEGER PRIMARY KEY)",
             "CREATE TEMPORARY TABLE proveedor (id INTEGER PRIMARY KEY, razon_social TEXT)",
             "CREATE TEMPORARY TABLE compra_proveedor (id_proveedor INTEGER, fecha_compra DATE, monto_total NUMERIC(12,2))",
             "CREATE TEMPORARY TABLE lote_caducidad (id_producto INTEGER, fecha_caducidad DATE, cantidad_disponible NUMERIC(12,3))",
             """INSERT INTO venta VALUES
-               (1,1,1,'2026-12-12 12:15:00','CONFIRMADA','EFECTIVO',10,1.50,11.50),
-               (2,1,2,'2026-12-12 23:40:00','CONFIRMADA','QR',4,0,4),
-               (3,1,1,'2026-12-13 04:30:00','CONFIRMADA','EFECTIVO',5,0,5),
-               (4,1,2,'2026-12-12 12:30:00','ANULADA','EFECTIVO',100,0,100),
-               (5,2,2,'2026-11-22 12:30:00','CONFIRMADA','EFECTIVO',2,0,2),
-               (6,2,2,'2026-12-13 05:00:00','CONFIRMADA','EFECTIVO',1,0,1)""",
+               (1,1,1,'2026-12-12 12:15:00','CONFIRMADA','EFECTIVO',10,1.50,11.50,NULL),
+               (2,1,2,'2026-12-12 23:40:00','CONFIRMADA','QR',4,0,4,NULL),
+               (3,1,1,'2026-12-13 04:30:00','CONFIRMADA','EFECTIVO',5,0,5,NULL),
+               (4,1,2,'2026-12-12 12:30:00','ANULADA','EFECTIVO',100,0,100,'2026-12-12 12:40:00'),
+               (5,2,2,'2026-11-22 12:30:00','CONFIRMADA','EFECTIVO',2,0,2,NULL),
+               (6,2,2,'2026-12-13 05:00:00','CONFIRMADA','EFECTIVO',1,0,1,NULL)""",
             """INSERT INTO detalle_venta VALUES
-               (1,1,2,2,8),(1,2,1,1,2),(2,2,2,1,4),(3,2,1,1,5),(4,3,1,2,100),(5,3,1,2,2),(6,3,1,1,1)""",
+               (1,1,2,2,8,9.20),(1,2,1,1,2,2.30),(2,2,2,1,4,4),(3,2,1,1,5,5),
+               (4,3,1,2,100,100),(5,3,1,2,2,2),(6,3,1,1,1,1)""",
             "INSERT INTO cliente VALUES (1,'Ana'),(2,'José')",
             "INSERT INTO comprobante_sri VALUES (1)",
             "INSERT INTO proveedor VALUES (1,'Proveedor A'),(2,'Proveedor B')",
@@ -123,6 +126,79 @@ async def informe(cliente, admin, nombre, **opciones):
     respuesta = await cliente.get(RUTA + nombre, headers=admin, params=FILTROS[nombre] | opciones)
     assert respuesta.status_code == 200, respuesta.text
     return respuesta.json()
+
+
+async def test_ventas_con_iva_mixto_conservan_importes_por_linea(
+    cliente, admin, cajero, motor, monkeypatch
+):
+    instante = datetime(2026, 12, 12, 15, tzinfo=UTC)
+    monkeypatch.setattr("app.services.venta_service.ahora_ecuador", lambda: instante)
+    turno = await abrir_turno(cliente, cajero)
+    exento = await crear_producto(cliente, admin, "EX", "5.00")
+    gravado = await crear_producto(cliente, admin, "GR", "5.75", "15")
+    for producto in (exento, gravado):
+        poner_stock(motor, producto["id"], 2)
+    datos = venta("iva-mixto", [(exento["id"], 1), (gravado["id"], 1)], id_turno=turno["id"])
+    cobro = await cliente.post("/api/ventas", headers=cajero, json=datos)
+    assert cobro.status_code == 201, cobro.text
+
+    reporte = await informe(cliente, admin, "ventas")
+    filas = {p["código"]: p for p in reporte["secciones"]["Productos"]}
+    assert {k: p["venta"] for k, p in filas.items()} == {"EX": "5.00", "GR": "5.75"}
+    for fila in filas.values():
+        assert fila["base"] == "5.00"
+        assert fila["utilidad"] == "4.00"
+    assert reporte["secciones"]["Categorías"][0]["venta"] == "10.75"
+    assert reporte["totales"]["venta"] == "10.75"
+
+
+@pytest.mark.parametrize("cerrar_antes", [False, True])
+async def test_cierre_con_fiado_anulado(cliente, admin, cajero, comprador, motor, cerrar_antes):
+    hoy = ahora_ecuador().date()
+    turno = await abrir_turno(cliente, cajero)
+    producto = await crear_producto(cliente, admin, "FI", "35.00")
+    poner_stock(motor, producto["id"], 1)
+    limite = await cliente.put(
+        f"/api/clientes/{comprador['id']}/limite", headers=admin, json={"limite": 50}
+    )
+    assert limite.status_code == 200
+    datos = venta(
+        "fiado-cierre",
+        [(producto["id"], 1)],
+        medio="FIADO",
+        recibido=None,
+        id_cliente=comprador["id"],
+        id_turno=turno["id"],
+    )
+    cobro = await cliente.post("/api/ventas", headers=cajero, json=datos)
+    assert cobro.status_code == 201, cobro.text
+    id_venta = cobro.json()["id"]
+
+    async def cerrar():
+        respuesta = await cliente.post(
+            f"/api/caja/turnos/{turno['id']}/cierre",
+            headers=cajero,
+            json={"efectivo_contado": "50.00", "transferencias_verificadas": "0.00"},
+        )
+        assert respuesta.is_success, respuesta.text
+        return respuesta.json()
+
+    if cerrar_antes:
+        cierre = await cerrar()
+    anulacion = await cliente.post(
+        f"/api/ventas/{id_venta}/anulacion", headers=admin, json={"motivo": "Cobro duplicado"}
+    )
+    assert anulacion.status_code == 200, anulacion.text
+    if not cerrar_antes:
+        cierre = await cerrar()
+
+    reporte = await informe(cliente, admin, "cierres", desde=hoy, hasta=ahora_ecuador().date())
+    fila = reporte["secciones"]["Turnos"][0]
+    assert Decimal(fila["fiado"]) == Decimal(cierre["ventas_fiado"]) == (35 if cerrar_antes else 0)
+    assert Decimal(fila["egresos"]) == 0
+    assert reporte["secciones"]["Anulaciones"] == [
+        {"turno": turno["id"], "venta": str(id_venta), "estado": "Anulada", "monto": "35.00"}
+    ]
 
 
 async def test_inventario_alertas_y_umbral(cliente, admin, fuentes):
@@ -260,15 +336,15 @@ async def test_rendimiento_mensual(cliente, admin, fuentes, motor):
         )
         c.execute(
             text("""INSERT INTO venta VALUES
-            (:i, 3, 1, '2026-10-10 12:00:00', 'CONFIRMADA', 'EFECTIVO', 5, 0, 5)"""),
+            (:i, 3, 1, '2026-10-10 12:00:00', 'CONFIRMADA', 'EFECTIVO', 5, 0, 5, NULL)"""),
             registros,
         )
-        c.execute(text("INSERT INTO detalle_venta VALUES (:i, 1, 1, 3, 5)"), registros)
+        c.execute(text("INSERT INTO detalle_venta VALUES (:i, 1, 1, 3, 5, 5)"), registros)
         c.execute(
             text("""INSERT INTO movimiento_caja
             (id_turno, id_usuario, tipo, monto, concepto, medio_pago, id_origen, fecha)
             SELECT t.id, t.id_usuario, 'VENTA', v.total, 'Prueba', v.medio_pago,
-                   CAST(v.id_venta AS VARCHAR), v.fecha_hora
+                   CAST(v.id AS VARCHAR), v.fecha_hora
             FROM venta v JOIN turno_caja t ON t.id = v.id_turno WHERE t.id = 3""")
         )
         c.execute(

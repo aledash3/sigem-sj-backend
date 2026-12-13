@@ -98,17 +98,14 @@ def lineas(sesion: Session, venta: Table, detalle: Table, desde: date, hasta: da
     v, d = venta.c, detalle.c
     return sesion.execute(
         select(
-            clave(venta).label("id_venta"),
-            v.total,
-            v.subtotal,
             d.id_producto,
             d.cantidad,
             d.costo_unitario,
             d.subtotal_linea,
+            d.total,
         )
         .join_from(venta, detalle, d.id_venta == clave(venta))
         .where(v.estado == "CONFIRMADA", _periodo(sesion, v.fecha_hora, desde, hasta))
-        .order_by(clave(venta), d.id_producto)
     )
 
 
@@ -124,15 +121,6 @@ def cierres(sesion: Session, desde: date, hasta: date, cajero: int | None):
     if cajero is not None:
         consulta = consulta.where(TurnoCaja.id_usuario == cajero)
     return sesion.execute(consulta).all()
-
-
-def movimientos(sesion: Session, turnos: list[int]):
-    m = MovimientoCaja
-    return sesion.execute(
-        select(m.id_turno, m.tipo, m.medio_pago, func.sum(m.monto))
-        .where(m.id_turno.in_(turnos))
-        .group_by(m.id_turno, m.tipo, m.medio_pago)
-    ).all()
 
 
 def anulaciones(sesion: Session, venta: Table, turnos: list[int]):
