@@ -1,0 +1,342 @@
+from decimal import Decimal
+
+import pytest
+
+pytestmark = pytest.mark.anyio
+
+PROVEEDORES = "/api/proveedores"
+PEDIDOS = "/api/pedidos"
+COMPRAS = "/api/compras"
+
+PROVEEDOR = {
+    "ruc": "1790000000001",
+    "razon_social": "Distribuidora Andina",
+    "telefono": "0990000000",
+    "correo": "ventas@example.org",
+    "plazo_pago_dias": 30,
+}
+
+
+async def crear_proveedor(cliente, encabezado, **cambios):
+    respuesta = await cliente.post(
+        PROVEEDORES, headers=encabezado, json=PROVEEDOR | cambios
+    )
+    assert respuesta.status_code == 201, respuesta.text
+    return respuesta.json()
+
+
+async def crear_producto(cliente, admin, codigo: str, nombre: str) -> dict:
+    respuesta = await cliente.post(
+        "/api/productos",
+        headers=admin,
+        json={
+            "codigo_interno": codigo,
+            "nombre": nombre,
+            "id_categoria": 1,
+            "costo_unitario": "1.00",
+            "precio_venta": "2.00",
+            "unidad_medida": "unidad",
+        },
+    )
+    assert respuesta.status_code == 201, respuesta.text
+    return respuesta.json()
+
+
+def detalle(producto: dict, cantidad: str, costo: str) -> dict:
+    return {
+        "id_producto": producto["id"],
+        "cantidad": cantidad,
+        "costo_unitario": costo,
+    }
+
+
+async def test_proveedor_alta_edicion_y_ruc_duplicado(cliente, admin):
+    proveedor = await crear_proveedor(cliente, admin)
+    assert proveedor["activo"] is True
+    assert proveedor["plazo_pago_dias"] == 30
+
+    repetido = await cliente.post(
+        PROVEEDORES,
+        headers=admin,
+        json=PROVEEDOR | {"razon_social": "Otro nombre"},
+    )
+    assert repetido.status_code == 409
+    assert "RUC" in repetido.json()["detail"]
+    assert len((await cliente.get(PROVEEDORES, headers=admin)).json()) == 1
+
+    editado = await cliente.patch(
+        f"{PROVEEDORES}/{proveedor['id']}",
+        headers=admin,
+        json={"telefono": "0980000000", "activo": False},
+    )
+    assert editado.status_code == 200
+    assert editado.json()["telefono"] == "0980000000"
+    assert editado.json()["activo"] is False
+
+    assert (
+        await cliente.get(f"{PROVEEDORES}/{proveedor['id']}", headers=admin)
+    ).json() == editado.json()
+    assert (
+        await cliente.get(f"{PROVEEDORES}?activo=true", headers=admin)
+    ).json() == []
+    assert len(
+        (await cliente.get(f"{PROVEEDORES}?activo=false", headers=admin)).json()
+    ) == 1
+
+
+@pytest.mark.parametrize(
+    "cambio",
+    [
+        {"ruc": "123"},
+        {"ruc": "12345678901234"},
+        {"ruc": "17900000000A1"},
+        {"razon_social": " "},
+        {"correo": "sin-arroba"},
+        {"plazo_pago_dias": -1},
+        {"plazo_pago_dias": 366},
+    ],
+)
+async def test_proveedor_datos_invalidos(cliente, admin, cambio):
+    respuesta = await cliente.post(
+        PROVEEDORES, headers=admin, json=PROVEEDOR | cambio
+    )
+    assert respuesta.status_code == 422
+    assert len((await cliente.get(PROVEEDORES, headers=admin)).json()) == 0
+
+
+async def test_proveedor_permisos_y_404(cliente, admin, cajero, bodeguero):
+    proveedor = await crear_proveedor(cliente, bodeguero)
+    assert proveedor["ruc"] == PROVEEDOR["ruc"]
+
+    nuevo = PROVEEDOR | {"ruc": "1790000000002"}
+    assert (
+        await cliente.post(PROVEEDORES, headers=cajero, json=nuevo)
+    ).status_code == 403
+    assert (await cliente.get(PROVEEDORES, headers=cajero)).status_code == 200
+    assert (await cliente.get(PROVEEDORES)).status_code == 401
+    assert (
+        await cliente.get(f"{PROVEEDORES}/999", headers=admin)
+    ).status_code == 404
+    assert (
+        await cliente.patch(
+            f"{PROVEEDORES}/999", headers=admin, json={"telefono": "1"}
+        )
+    ).status_code == 404
+
+
+async def test_pedido_tres_productos_cancelacion_y_filtros(
+    cliente, admin, producto
+):
+    proveedor = await crear_proveedor(cliente, admin)
+    yogur = await crear_producto(cliente, admin, "P02", "Yogur")
+    queso = await crear_producto(cliente, admin, "P03", "Queso")
+    datos = {
+        "id_proveedor": proveedor["id"],
+        "fecha": "2026-12-10",
+        "detalles": [
+            detalle(producto, "2", "0.80"),
+            detalle(yogur, "3", "1.00"),
+            detalle(queso, "1", "2.50"),
+        ],
+    }
+
+    respuesta = await cliente.post(PEDIDOS, headers=admin, json=datos)
+    assert respuesta.status_code == 201, respuesta.text
+    pedido = respuesta.json()
+    assert pedido["estado"] == "PENDIENTE"
+    assert len(pedido["detalles"]) == 3
+    assert pedido["proveedor"]["id"] == proveedor["id"]
+    assert pedido["fecha"] == "2026-12-10"
+
+    # Un pedido por sí solo no mueve existencias.
+    stock = await cliente.get(f"/api/productos/{producto['id']}", headers=admin)
+    assert Decimal(stock.json()["stock_actual"]) == 0
+
+    cancelado = await cliente.patch(
+        f"{PEDIDOS}/{pedido['id']}/estado",
+        headers=admin,
+        json={"estado": "CANCELADO"},
+    )
+    assert cancelado.status_code == 200
+    assert cancelado.json()["estado"] == "CANCELADO"
+    assert (
+        await cliente.patch(
+            f"{PEDIDOS}/{pedido['id']}/estado",
+            headers=admin,
+            json={"estado": "RECIBIDO"},
+        )
+    ).status_code == 409
+
+    filtro = await cliente.get(
+        PEDIDOS,
+        headers=admin,
+        params={"id_proveedor": proveedor["id"], "estado": "CANCELADO"},
+    )
+    assert [p["id"] for p in filtro.json()] == [pedido["id"]]
+    assert (
+        await cliente.get(PEDIDOS, headers=admin, params={"estado": "PENDIENTE"})
+    ).json() == []
+
+
+async def test_pedido_invalido_y_proveedor_inactivo(
+    cliente, admin, cajero, producto
+):
+    proveedor = await crear_proveedor(cliente, admin)
+    datos = {
+        "id_proveedor": proveedor["id"],
+        "detalles": [detalle(producto, "1", "0.80")],
+    }
+
+    duplicado = datos | {
+        "detalles": [detalle(producto, "1", "0.80"), detalle(producto, "2", "0.80")]
+    }
+    assert (
+        await cliente.post(PEDIDOS, headers=admin, json=duplicado)
+    ).status_code == 422
+    cero = datos | {"detalles": [detalle(producto, "0", "0.80")]}
+    assert (await cliente.post(PEDIDOS, headers=admin, json=cero)).status_code == 422
+    ajeno = datos | {
+        "detalles": [{"id_producto": 999, "cantidad": "1", "costo_unitario": "1"}]
+    }
+    assert (await cliente.post(PEDIDOS, headers=admin, json=ajeno)).status_code == 404
+    sin_proveedor = datos | {"id_proveedor": 999}
+    assert (
+        await cliente.post(PEDIDOS, headers=admin, json=sin_proveedor)
+    ).status_code == 404
+    assert (await cliente.post(PEDIDOS, headers=cajero, json=datos)).status_code == 403
+
+    await cliente.patch(
+        f"{PROVEEDORES}/{proveedor['id']}", headers=admin, json={"activo": False}
+    )
+    assert (await cliente.post(PEDIDOS, headers=admin, json=datos)).status_code == 409
+    assert (await cliente.get(f"{PEDIDOS}/999", headers=admin)).status_code == 404
+
+
+async def test_compra_pendiente_pago_y_duplicados(cliente, admin, producto):
+    proveedor = await crear_proveedor(cliente, admin)
+    yogur = await crear_producto(cliente, admin, "P02", "Yogur")
+    datos = {
+        "id_proveedor": proveedor["id"],
+        "numero": "001-001-000000123",
+        "fecha_compra": "2026-12-10",
+        "valor_iva": "0.50",
+        "detalles": [
+            detalle(producto, "2", "0.80"),
+            detalle(yogur, "3", "1.00"),
+        ],
+    }
+
+    respuesta = await cliente.post(COMPRAS, headers=admin, json=datos)
+    assert respuesta.status_code == 201, respuesta.text
+    compra = respuesta.json()
+    assert Decimal(compra["subtotal"]) == Decimal("4.60")
+    assert Decimal(compra["valor_iva"]) == Decimal("0.50")
+    assert Decimal(compra["monto_total"]) == Decimal("5.10")
+    assert compra["estado_pago"] == "PENDIENTE"
+    assert compra["estado_recepcion"] == "PENDIENTE"
+    assert len(compra["detalles"]) == 2
+
+    repetida = await cliente.post(COMPRAS, headers=admin, json=datos)
+    assert repetida.status_code == 409
+    assert "número" in repetida.json()["detail"]
+
+    otro = await crear_proveedor(
+        cliente, admin, ruc="1790000000002", razon_social="Otro proveedor"
+    )
+    assert (
+        await cliente.post(COMPRAS, headers=admin, json=datos | {"id_proveedor": otro["id"]})
+    ).status_code == 201
+
+    pendientes = await cliente.get(
+        COMPRAS,
+        headers=admin,
+        params={"id_proveedor": proveedor["id"], "estado_pago": "PENDIENTE"},
+    )
+    assert [c["id"] for c in pendientes.json()] == [compra["id"]]
+    fuera_de_rango = await cliente.get(
+        COMPRAS,
+        headers=admin,
+        params={"id_proveedor": proveedor["id"], "desde": "2026-12-11"},
+    )
+    assert fuera_de_rango.json() == []
+
+    pagada = await cliente.patch(f"{COMPRAS}/{compra['id']}/pago", headers=admin)
+    assert pagada.status_code == 200
+    assert pagada.json()["estado_pago"] == "PAGADA"
+    assert pagada.json()["fecha_pago"] is not None
+
+    pendientes = await cliente.get(
+        COMPRAS,
+        headers=admin,
+        params={"id_proveedor": proveedor["id"], "estado_pago": "PENDIENTE"},
+    )
+    assert pendientes.json() == []
+    pagadas = await cliente.get(
+        COMPRAS,
+        headers=admin,
+        params={"id_proveedor": proveedor["id"], "estado_pago": "PAGADA"},
+    )
+    assert [c["id"] for c in pagadas.json()] == [compra["id"]]
+    assert (
+        await cliente.patch(f"{COMPRAS}/{compra['id']}/pago", headers=admin)
+    ).status_code == 409
+
+    stock = await cliente.get(f"/api/productos/{producto['id']}", headers=admin)
+    assert Decimal(stock.json()["stock_actual"]) == 0
+    assert (await cliente.get(f"{COMPRAS}/999", headers=admin)).status_code == 404
+
+
+async def test_compra_con_pedido_cancelado_o_ajeno(cliente, admin, producto):
+    proveedor = await crear_proveedor(cliente, admin)
+    otro = await crear_proveedor(
+        cliente, admin, ruc="1790000000002", razon_social="Otro proveedor"
+    )
+    pedido = await cliente.post(
+        PEDIDOS,
+        headers=admin,
+        json={
+            "id_proveedor": proveedor["id"],
+            "detalles": [detalle(producto, "1", "0.80")],
+        },
+    )
+    pedido = pedido.json()
+    datos = {
+        "id_proveedor": otro["id"],
+        "id_pedido": pedido["id"],
+        "numero": "F-001",
+        "detalles": [detalle(producto, "1", "0.80")],
+    }
+    assert (await cliente.post(COMPRAS, headers=admin, json=datos)).status_code == 409
+
+    datos["id_proveedor"] = proveedor["id"]
+    assert (await cliente.post(COMPRAS, headers=admin, json=datos)).status_code == 201
+
+    await cliente.patch(
+        f"{PEDIDOS}/{pedido['id']}/estado",
+        headers=admin,
+        json={"estado": "CANCELADO"},
+    )
+    datos["numero"] = "F-002"
+    assert (await cliente.post(COMPRAS, headers=admin, json=datos)).status_code == 409
+
+
+async def test_compra_permisos_y_pago_solo_administrador(
+    cliente, admin, cajero, bodeguero, producto
+):
+    proveedor = await crear_proveedor(cliente, bodeguero)
+    datos = {
+        "id_proveedor": proveedor["id"],
+        "numero": "F-100",
+        "detalles": [detalle(producto, "1", "0.80")],
+    }
+    assert (await cliente.post(COMPRAS, headers=cajero, json=datos)).status_code == 403
+    compra = await cliente.post(COMPRAS, headers=bodeguero, json=datos)
+    assert compra.status_code == 201
+    compra = compra.json()
+    assert (await cliente.get(COMPRAS, headers=cajero)).status_code == 200
+    assert (
+        await cliente.patch(f"{COMPRAS}/{compra['id']}/pago", headers=bodeguero)
+    ).status_code == 403
+    assert (
+        await cliente.patch(f"{COMPRAS}/{compra['id']}/pago", headers=admin)
+    ).status_code == 200

@@ -76,6 +76,11 @@ async def cajero(cliente, admin):
 
 
 @pytest.fixture
+async def bodeguero(cliente, admin):
+    return await crear_usuario(cliente, admin, "BODEGUERO", "1700000003")
+
+
+@pytest.fixture
 async def producto(cliente, admin):
     categoria = await cliente.post("/api/categorias", headers=admin, json={"nombre": "Lácteos"})
     respuesta = await cliente.post("/api/productos", headers=admin, json={

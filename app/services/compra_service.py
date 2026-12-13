@@ -1,0 +1,124 @@
+from datetime import UTC, date, datetime
+from decimal import ROUND_HALF_UP, Decimal
+
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.database import transaccion
+from app.models.proveedor import CompraProveedor, DetalleCompraProveedor
+from app.models.usuario import Usuario
+from app.repositories import (
+    compra_repository,
+    pedido_repository,
+    producto_repository,
+)
+from app.schemas.proveedor_schema import CompraEntrada
+from app.services import bitacora_service, proveedor_service
+from app.services.errores import Conflicto, NoEncontrado
+
+CENTAVO = Decimal("0.01")
+
+
+def _dinero(valor: Decimal) -> Decimal:
+    return valor.quantize(CENTAVO, rounding=ROUND_HALF_UP)
+
+
+def _duplicado(error: IntegrityError) -> Conflicto:
+    detalle = str(error.orig).lower()
+    if "uq_compra_numero" in detalle or "numero" in detalle:
+        return Conflicto("Ya existe una factura con ese número para el proveedor.")
+    raise error
+
+
+def _validar_detalles(sesion: Session, detalles) -> None:
+    for detalle in detalles:
+        if producto_repository.buscar_por_id(sesion, detalle.id_producto) is None:
+            raise NoEncontrado(f"El producto {detalle.id_producto} no existe.")
+
+
+def obtener(sesion: Session, id_compra: int) -> CompraProveedor:
+    compra = compra_repository.buscar_por_id(sesion, id_compra)
+    if compra is None:
+        raise NoEncontrado("La factura de compra no existe.")
+    return compra
+
+
+def buscar(
+    sesion: Session,
+    id_proveedor: int | None,
+    desde: date | None,
+    hasta: date | None,
+    estado_pago: str | None,
+) -> list[CompraProveedor]:
+    return compra_repository.buscar(
+        sesion, id_proveedor, desde, hasta, estado_pago
+    )
+
+
+def registrar(
+    sesion: Session, datos: CompraEntrada, actor: Usuario
+) -> CompraProveedor:
+    """RF-PROV-05: el total se calcula en el servidor a partir de las líneas y el IVA."""
+    try:
+        with transaccion(sesion):
+            proveedor_service.obtener_activo(sesion, datos.id_proveedor)
+            if datos.id_pedido is not None:
+                pedido = pedido_repository.buscar_por_id(sesion, datos.id_pedido)
+                if pedido is None:
+                    raise NoEncontrado("El pedido no existe.")
+                if pedido.id_proveedor != datos.id_proveedor:
+                    raise Conflicto("El pedido pertenece a otro proveedor.")
+                if pedido.estado == "CANCELADO":
+                    raise Conflicto("No se puede facturar un pedido cancelado.")
+            _validar_detalles(sesion, datos.detalles)
+
+            detalles = [
+                DetalleCompraProveedor(
+                    id_producto=detalle.id_producto,
+                    cantidad=detalle.cantidad,
+                    costo_unitario=detalle.costo_unitario,
+                    subtotal_linea=_dinero(detalle.cantidad * detalle.costo_unitario),
+                )
+                for detalle in datos.detalles
+            ]
+            subtotal = sum((detalle.subtotal_linea for detalle in detalles), Decimal(0))
+            valor_iva = _dinero(datos.valor_iva)
+            compra = CompraProveedor(
+                id_proveedor=datos.id_proveedor,
+                id_pedido=datos.id_pedido,
+                id_usuario=actor.id,
+                numero=datos.numero,
+                fecha_compra=datos.fecha_compra,
+                subtotal=subtotal,
+                valor_iva=valor_iva,
+                monto_total=subtotal + valor_iva,
+                detalles=detalles,
+            )
+            compra_repository.guardar(sesion, compra)
+    except IntegrityError as error:
+        raise _duplicado(error) from error
+    sesion.refresh(compra)
+    return compra
+
+
+def pagar(sesion: Session, id_compra: int, actor: Usuario) -> CompraProveedor:
+    """RF-PROV-06: el pago es independiente de la recepción y no mueve existencias."""
+    with transaccion(sesion):
+        compra = compra_repository.buscar_por_id(sesion, id_compra, bloquear=True)
+        if compra is None:
+            raise NoEncontrado("La factura de compra no existe.")
+        if compra.estado_pago == "PAGADA":
+            raise Conflicto("La factura ya está pagada.")
+        compra.estado_pago = "PAGADA"
+        compra.fecha_pago = datetime.now(UTC)
+        sesion.flush()
+        bitacora_service.registrar(
+            sesion,
+            actor.id,
+            "compra_proveedor",
+            "PAGAR",
+            {"estado_pago": "PENDIENTE"},
+            {"estado_pago": "PAGADA"},
+        )
+    sesion.refresh(compra)
+    return compra

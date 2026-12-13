@@ -2,7 +2,7 @@
 
 API REST del Grupo 01 para la tarea T02_03 de Ingeniería de Software.
 
-**Estado actual.** Configuración (RF-CF-01 a 07) gestiona sesiones, usuarios, catálogo, precios, IVA, parámetros y auditoría. Caja (RF-CAJ-01 a 10) gestiona turnos, movimientos, arqueo y cierre. [Reportes](#módulo-de-reportes) (RF-REP-01 a 09) consulta y exporta los datos disponibles.
+**Estado actual.** Configuración (RF-CF-01 a 07) gestiona sesiones, usuarios, catálogo, precios, IVA, parámetros y auditoría. Caja (RF-CAJ-01 a 10) gestiona turnos, movimientos, arqueo y cierre. [Proveedores](#módulo-de-proveedores) (RF-PROV-01 a 06) administra catálogo, pedidos, compras y pagos. [Reportes](#módulo-de-reportes) (RF-REP-01 a 09) consulta y exporta los datos disponibles.
 
 [Requisitos de los módulos](docs/requisitos.md) · [Diseño por capas](docs/diseno.md) · [Pruebas](#dependencias-y-pruebas) · [Cómo colaborar](#cómo-colaborar)
 
@@ -68,7 +68,7 @@ No hay usuarios ni contraseñas en el repositorio. Con la base vacía, cada inte
 - **Bitácora:** `bitacora_service.registrar(sesion, usuario.id, "venta", "ANULAR", anterior, nuevo)` dentro de la misma transacción.
 - **Parámetros:** `parametro_service.valor(sesion, "dias_mora", "30")`. Claves acordadas: `dias_aviso_caducidad`, `dias_mora`, `compras_cliente_frecuente`, `razon_social`, `ruc`, `direccion`, `secuencial_factura`.
 - **Producto:** `Producto.stock_actual` lo modifica solo Inventario. Las llaves foráneas apuntan a `producto.id`, `usuario.id` y `categoria.id`.
-- **Pruebas:** `tests/conftest.py` ofrece las fixtures `cliente`, `admin`, `cajero` y `producto`, y la función `crear_usuario`.
+- **Pruebas:** `tests/conftest.py` ofrece las fixtures `cliente`, `admin`, `cajero`, `bodeguero` y `producto`, y la función `crear_usuario`.
 
 ## Módulo de Caja
 
@@ -118,6 +118,26 @@ Reportes lee las tablas de la SDD sin crearlas ni modificarlas. Si falta una fue
 - **Proveedores (#2)** aporta `compra_proveedor` y `proveedor`. **Clientes (#6)** aporta `cliente` y Ventas registra `id_cliente` en cada compra asociada.
 
 Para comprobar los totales de los tres formatos y medir las consultas con 10.000 ventas ficticias, ejecuta `uv run --locked python -m pytest tests/test_reportes.py -q -s`. Las [pruebas](tests/test_reportes.py) usan tablas temporales aisladas.
+
+## Módulo de Proveedores
+
+Administrador y bodeguero gestionan proveedores, pedidos y compras; cualquier sesión puede consultarlos. En Swagger, autorizar la sesión y abrir el grupo **Proveedores**.
+
+| Método y ruta | Rol | Requisito |
+| --- | --- | --- |
+| GET `/api/proveedores`, `/api/proveedores/{id}` | Cualquier sesión | Consulta por razón social o RUC exacto, y filtro `activo` |
+| POST `/api/proveedores` | Administrador, bodeguero | RF-PROV-01 y 02: RUC único de 13 dígitos y plazo de pago no negativo |
+| PATCH `/api/proveedores/{id}` | Administrador, bodeguero | RF-PROV-02: edición parcial y activación o desactivación |
+| GET `/api/pedidos`, `/api/pedidos/{id}` | Cualquier sesión | RF-PROV-04: filtros por proveedor, fechas y estado |
+| POST `/api/pedidos` | Administrador, bodeguero | RF-PROV-03: el pedido nace `PENDIENTE` y no mueve stock |
+| PATCH `/api/pedidos/{id}/estado` | Administrador, bodeguero | RF-PROV-04: solo `PENDIENTE` pasa a `RECIBIDO` o `CANCELADO` |
+| GET `/api/compras`, `/api/compras/{id}` | Cualquier sesión | RF-PROV-06: historial por proveedor, fechas y estado de pago |
+| POST `/api/compras` | Administrador, bodeguero | RF-PROV-05: el servidor calcula subtotal e IVA; número único por proveedor |
+| PATCH `/api/compras/{id}/pago` | Administrador | RF-PROV-06: marca `PAGADA`; la recepción es independiente |
+
+Las facturas nacen con `estado_pago = PENDIENTE` y `estado_recepcion = PENDIENTE`. Registrar un pedido o una compra no modifica `producto.stock_actual`: la recepción de mercancía corresponde a Inventario (#3). Los importes se guardan como `Decimal` y el pago solo lo registra el administrador.
+
+La [prueba del issue #2](tests/test_proveedor.py) cubre alta y edición con RUC duplicado, pedidos de tres productos, cancelación, compras con IVA, pago único y permisos por rol.
 
 ## Probar el ejemplo de categorías
 
