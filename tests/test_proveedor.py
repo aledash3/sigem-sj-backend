@@ -429,6 +429,26 @@ async def test_compra_con_pedido_cancelado_o_ajeno(cliente, admin, producto):
     datos["numero"] = "F-002"
     assert (await cliente.post(COMPRAS, headers=admin, json=datos)).status_code == 409
 
+    recibido = (
+        await cliente.post(
+            PEDIDOS,
+            headers=admin,
+            json={
+                "id_proveedor": proveedor["id"],
+                "detalles": [detalle(producto, "1", "0.80")],
+            },
+        )
+    ).json()
+    await cliente.patch(
+        f"{PEDIDOS}/{recibido['id']}/estado",
+        headers=admin,
+        json={"estado": "RECIBIDO"},
+    )
+    datos |= {"id_pedido": recibido["id"], "numero": "F-003"}
+    tardia = await cliente.post(COMPRAS, headers=admin, json=datos)
+    assert tardia.status_code == 409
+    assert "recibido" in tardia.json()["detail"]
+
 
 async def test_compra_permisos_y_pago_solo_administrador(
     cliente, admin, cajero, bodeguero, producto
