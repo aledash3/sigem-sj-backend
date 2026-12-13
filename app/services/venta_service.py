@@ -3,6 +3,13 @@
 Ventas coordina el cobro: valida el turno (#5), calcula importes con el catálogo (#1) y las
 promociones, descuenta existencias (#3), registra el fiado (#6) y prepara la factura, todo en una
 sola transacción (DA-02). Si algo falla, no queda ni la venta, ni la salida de stock, ni la deuda.
+
+Orden único de bloqueos (DA-02), para que dos transacciones nunca se esperen en círculo:
+
+    1. venta (solo al anular)  →  2. turno_caja  →  3. producto, en orden de ID
+
+Registrar sigue 2 → 3 y anular sigue 1 → 2 → 3. Cualquier operación nueva que bloquee estas
+filas debe respetar el mismo orden.
 """
 
 from collections import defaultdict
@@ -240,13 +247,15 @@ def anular(sesion: Session, id_venta: int, motivo: str, administrador: Usuario) 
         if venta.estado == ANULADA:
             raise Conflicto("La venta ya fue anulada.")
 
+        # 2. Turno de caja antes que los productos, igual que al registrar.
+        devolucion_en_caja = integraciones.revertir_cobro_caja(sesion, venta, administrador)
+        # 3. Productos en orden de ID.
         productos = integraciones.bloquear_productos(sesion, sorted({d.id_producto for d in venta.detalles}))
         for detalle in venta.detalles:
             integraciones.restituir_stock(sesion, productos[detalle.id_producto], Decimal(detalle.cantidad),
                                           venta.id, administrador)
         if venta.medio_pago == FIADO:
             integraciones.revertir_fiado(sesion, venta.id, administrador)
-        devolucion_en_caja = integraciones.revertir_cobro_caja(sesion, venta, administrador)
         if venta.comprobante and venta.comprobante.estado == PENDIENTE:
             # Aún no se envió al SRI: se retira. Una factura ya AUTORIZADA requiere nota de crédito.
             venta.comprobante.estado = ANULADO

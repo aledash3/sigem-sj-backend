@@ -381,3 +381,27 @@ async def test_anular_con_turno_cerrado_no_altera_el_arqueo(cliente, admin, caje
     assert Decimal(resumen["egresos"]) == 0 and Decimal(resumen["diferencia"]) == 0
     registro = (await cliente.get("/api/bitacora?entidad=venta", headers=admin)).json()[0]
     assert '"egreso_en_caja": false' in registro["detalle_nuevo"]
+
+
+# --- Revisión del PR: DA-02, orden único de bloqueos -------------------------------------------
+
+async def test_registrar_y_anular_bloquean_turno_antes_que_productos(cliente, admin, cajero, queso,
+                                                                     monkeypatch):
+    """Si una operación tomara los productos antes que el turno, podría interbloquearse con otra
+    que los tome al revés (40P01 en PostgreSQL). Ver el orden documentado en venta_service."""
+    orden: list[str] = []
+    for nombre, recurso in (("validar_turno", "turno"), ("revertir_cobro_caja", "turno"),
+                            ("bloquear_productos", "productos")):
+        original = getattr(venta_integraciones, nombre)
+
+        def espia(*args, _original=original, _recurso=recurso):
+            orden.append(_recurso)
+            return _original(*args)
+
+        monkeypatch.setattr(venta_integraciones, nombre, espia)
+
+    creada = (await cliente.post(RUTA, headers=cajero, json=venta("lk-1", [(queso["id"], 1)]))).json()
+    assert orden == ["turno", "productos"]
+    orden.clear()
+    await cliente.post(f"{RUTA}/{creada['id']}/anulacion", headers=admin, json={"motivo": "Devolución"})
+    assert orden == ["turno", "productos"]

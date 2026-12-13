@@ -20,7 +20,7 @@ RF-VEN-01 a RF-VEN-13. Responsable: Antony Cajamarca. Rama: `feat/ventas`, integ
 1. **El precio incluye IVA.** `Producto.precio_venta` es el precio final de la etiqueta (PVP). Por línea: total = precio × cantidad − descuento; base = total / (1 + IVA); IVA = total − base, con redondeo a dos decimales. Así, "dos unidades a $6,70 finales" cobran exactamente $13,40. **Hay que confirmarlo con Patricio (#1) y Alan (#3, etiquetas).**
 2. **Una sola transacción.** Ventas llama a Inventario, Caja y Clientes desde `app/services/venta_integraciones.py`, sin confirmar nada por su cuenta. Si una función lanza `ErrorNegocio`, se revierten la venta, el stock y la deuda.
 3. **Idempotencia (DA-01).** `id_origen` es único. Un reenvío idéntico devuelve la venta original (200). Si cambia cualquier dato de la operación (productos, cantidades, turno, medio de pago, monto recibido, referencia, cliente, tipo de comprobante o datos de facturación), responde 409.
-4. **Concurrencia.** Las filas de producto se bloquean (`FOR UPDATE OF producto`, en orden de ID) antes de descontar. El secuencial de factura se bloquea en `parametro_sistema` y además lo protege el índice único `uq_comprobante_numero`.
+4. **Concurrencia (DA-02).** Orden único de bloqueos: **venta (al anular) → turno_caja → producto (por ID)**. Registrar y anular lo respetan, así dos operaciones simultáneas nunca se esperan en círculo (interbloqueo `40P01`). Las filas de producto se bloquean con `FOR UPDATE OF producto`. El secuencial de factura se bloquea en `parametro_sistema` y además lo protege el índice único `uq_comprobante_numero`.
 5. **Datos del comprador (RN-VEN-03).** Cédula (módulo 10) o RUC válidos y correo obligatorio, tanto si llegan en `cliente_factura` como desde Clientes (#6). La validación está en `app/services/identificacion.py`, reutilizable por Clientes.
 6. **El SRI va aparte (DA-05).** La factura se crea PENDIENTE en la misma transacción que la venta. El envío ocurre después del cobro. Si falla, queda PENDIENTE y el reintento usa la misma clave y el mismo número.
 7. **Caja (#5) integrada.** Cada venta exige el turno ABIERTO del propio cajero (404, 403 o 409) y registra en la misma transacción un movimiento `VENTA` por el total cobrado, sin el vuelto, con `caja_service.registrar_venta`.
@@ -41,6 +41,10 @@ Al integrar, se mantiene la firma y se cambia solo el cuerpo. Las pruebas de `te
 ## Parámetros que usa (de `/api/parametros`)
 
 `ruc` y `razon_social` (obligatorios para facturar), `direccion`, `establecimiento` (001), `punto_emision` (001), `ambiente_sri` (1 = pruebas, 2 = producción; añadido al catálogo de Configuración) y `secuencial_factura`: el **siguiente** número que se emitirá, como lo define Configuración. Si no está configurado, empieza en 1; cada factura lo avanza en uno.
+
+## Pruebas de concurrencia
+
+`tests/test_venta_concurrencia.py` registra y anula a la vez en PostgreSQL real. Se omite en el CI (SQLite) y se ejecuta con `PRUEBAS_POSTGRESQL_URL` apuntando a una base exclusiva para pruebas; las instrucciones están en el propio archivo. `test_registrar_y_anular_bloquean_turno_antes_que_productos` comprueba el orden de bloqueos también con SQLite.
 
 ## Pendiente
 
