@@ -39,7 +39,7 @@ def abrir(sesion: Session, datos: Apertura, actor: Usuario) -> ResumenTurno:
 
 def _resumir(sesion: Session, turno: TurnoCaja) -> ResumenTurno:
     resumen = ResumenTurno.model_validate(turno)
-    for tipo, medio, monto in repositorio.totales(sesion, turno):
+    for _, tipo, medio, monto in repositorio.totales_por_turno(sesion, [turno.id]):
         if tipo == "EGRESO":
             resumen.egresos += monto
         elif tipo in ("INGRESO", "ABONO"):

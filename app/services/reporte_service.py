@@ -2,11 +2,11 @@ import calendar
 from collections import defaultdict
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
-from itertools import groupby
 
 from sqlalchemy.orm import Session
 
 from app.repositories import reporte_repository as repo
+from app.repositories import turno_caja_repository
 from app.schemas.reporte_schema import Reporte
 from app.services import parametro_service
 from app.services.errores import ErrorNegocio
@@ -143,27 +143,15 @@ def ventas_producto(sesion: Session, desde: date, hasta: date) -> Reporte:
     por_producto = defaultdict(_acumulado)
     por_categoria = defaultdict(_acumulado)
     r.totales = _acumulado()
-    lineas = repo.lineas(sesion, venta, detalle, desde, hasta)
-    for _, grupo in groupby(lineas, key=lambda x: x.id_venta):
-        # Redondear importes acumulados evita perder centavos entre líneas o dejar una negativa.
-        filas = list(grupo)
-        peso = sum(f.subtotal_linea for f in filas)
-        acumulado = venta_previa = base_previa = CERO
-        for f in filas:
-            p = productos[f.id_producto]
-            acumulado += f.subtotal_linea
-            proporcion = acumulado / peso if peso else 1
-            venta_acum = dinero(f.total * proporcion)
-            base_acum = dinero(f.subtotal * proporcion)
-            monto, base = venta_acum - venta_previa, base_acum - base_previa
-            venta_previa, base_previa = venta_acum, base_acum
-            costo = dinero(f.cantidad * f.costo_unitario)
-            for saldo in (por_producto[p.id], por_categoria[p.categoria.nombre], r.totales):
-                saldo["cantidad"] += f.cantidad
-                saldo["venta"] += monto
-                saldo["base"] += base
-                saldo["costo"] += costo
-                saldo["utilidad"] += base - costo
+    for linea in repo.lineas(sesion, venta, detalle, desde, hasta):
+        p = productos[linea.id_producto]
+        costo = dinero(linea.cantidad * linea.costo_unitario)
+        for saldo in (por_producto[p.id], por_categoria[p.categoria.nombre], r.totales):
+            saldo["cantidad"] += linea.cantidad
+            saldo["venta"] += linea.total
+            saldo["base"] += linea.subtotal_linea
+            saldo["costo"] += costo
+            saldo["utilidad"] += linea.subtotal_linea - costo
     r.secciones["Productos"] = [
         {
             "código": productos[i].codigo_interno,
@@ -204,7 +192,7 @@ def cierres(sesion: Session, desde: date, hasta: date, cajero: int | None) -> Re
     importes = defaultdict(
         lambda: dict.fromkeys(("efectivo", "transferencia", "fiado", "ingresos", "egresos"), CERO)
     )
-    for turno, tipo, medio, monto in repo.movimientos(sesion, ids):
+    for turno, tipo, medio, monto in turno_caja_repository.totales_por_turno(sesion, ids):
         if tipo == "VENTA":
             clave = "transferencia" if medio == "QR" else medio.lower()
         else:
