@@ -1,7 +1,7 @@
 from datetime import date
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Depends, Path, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.database import obtener_sesion
@@ -141,7 +141,7 @@ def ajustar(
     ),
 )
 def asignar_codigo_barras(
-    id_producto: int,
+    id_producto: Annotated[int, Path(gt=0)],
     datos: CodigoBarrasEntrada,
     sesion: Sesion,
     actor: Gestion,

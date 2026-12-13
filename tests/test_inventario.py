@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.models.inventario import MovimientoInventario
 from app.models.usuario import Usuario
 from app.services import etiqueta_service, inventario_service
-from app.services.errores import Conflicto, NoEncontrado
+from app.services.errores import Conflicto, ErrorNegocio, NoEncontrado
 
 pytestmark = pytest.mark.anyio
 
@@ -337,6 +337,54 @@ async def test_recepcion_pedido_sincroniza_factura_sin_duplicar_stock(
     assert await stock(cliente, admin, producto["id"]) == 3
 
 
+async def test_rechaza_identificadores_y_cantidades_invalidas(
+    cliente, admin, producto
+):
+    ruta_codigo = f"{RUTA}/productos/0/codigo-barras"
+    assert (await cliente.patch(ruta_codigo, headers=admin, json={})).status_code == 422
+    ruta_negativa = f"{RUTA}/productos/-1/codigo-barras"
+    assert (
+        await cliente.patch(ruta_negativa, headers=admin, json={})
+    ).status_code == 422
+
+    etiquetas = {"id_productos": [0], "copias": 1}
+    assert (
+        await cliente.post(f"{RUTA}/etiquetas", headers=admin, json=etiquetas)
+    ).status_code == 422
+    demasiadas = {"id_productos": [producto["id"]] * 101}
+    assert (
+        await cliente.post(f"{RUTA}/etiquetas", headers=admin, json=demasiadas)
+    ).status_code == 422
+    for copias in (0, 51):
+        assert (
+            await cliente.post(
+                f"{RUTA}/etiquetas",
+                headers=admin,
+                json={"id_productos": [producto["id"]], "copias": copias},
+            )
+        ).status_code == 422
+
+    base = {
+        "id_producto": producto["id"],
+        "tipo": "ENTRADA",
+        "cantidad": "1",
+        "motivo": "Conteo físico",
+    }
+    for cantidad in ("0", "-5", "1.2345"):
+        assert (
+            await cliente.post(
+                f"{RUTA}/ajustes", headers=admin, json=base | {"cantidad": cantidad}
+            )
+        ).status_code == 422
+    assert (
+        await cliente.post(
+            f"{RUTA}/recepciones",
+            headers=admin,
+            json={"id_compra": 0, "caducidades": []},
+        )
+    ).status_code == 422
+
+
 async def test_codigo_barras_ean13_y_respaldo_code128():
     ean = inventario_service._generar_ean13(7)
     assert etiqueta_service._ean13_valido(ean) is True
@@ -404,6 +452,15 @@ async def test_aceptacion_fefo_sin_stock_negativo_y_reintegro(
     assert Decimal(salida["cantidad"]) == -12
     assert Decimal(salida["saldo"]) == 18
     assert salida["referencia"] == "VENTA-1"
+
+    with Session(motor) as sesion, sesion.begin():
+        usuario = sesion.scalar(
+            select(Usuario).where(Usuario.correo == "admin@example.org")
+        )
+        with pytest.raises(ErrorNegocio):
+            inventario_service.reintegrar(
+                sesion, producto["id"], Decimal(13), usuario, "VENTA-1"
+            )
 
     lotes_por_codigo = {lote["codigo_lote"]: lote for lote in lotes}
     with Session(motor) as sesion, sesion.begin():

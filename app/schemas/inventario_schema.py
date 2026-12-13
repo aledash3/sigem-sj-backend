@@ -1,6 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -78,7 +78,9 @@ class RecepcionEntrada(Entrada):
 
     id_compra: int | None = Field(default=None, gt=0, examples=[1])
     id_pedido: int | None = Field(default=None, gt=0, examples=[1])
-    caducidades: list[CaducidadEntrada] = Field(default_factory=list)
+    caducidades: list[CaducidadEntrada] = Field(
+        default_factory=list, max_length=100
+    )
 
     @model_validator(mode="after")
     def _un_solo_origen(self) -> "RecepcionEntrada":
@@ -156,7 +158,9 @@ class CodigoBarrasEntrada(Entrada):
 
 
 class EtiquetaEntrada(Entrada):
-    id_productos: list[int] = Field(min_length=1, max_length=100)
+    id_productos: list[Annotated[int, Field(gt=0)]] = Field(
+        min_length=1, max_length=100
+    )
     copias: int = Field(default=1, ge=1, le=50)
 
     @model_validator(mode="after")

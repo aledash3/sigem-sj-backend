@@ -399,6 +399,10 @@ def reintegrar(
         ):
             raise NoEncontrado("El movimiento de salida no corresponde al producto.")
         if movimiento is not None:
+            if cantidad > abs(movimiento.cantidad):
+                raise ErrorNegocio(
+                    "La cantidad de reintegro supera la salida original."
+                )
             devueltos = _devolver_a_lotes(sesion, producto, cantidad, movimiento)
         else:
             devueltos = [(_lote_generico(sesion, producto, cantidad), cantidad)]
@@ -420,6 +424,8 @@ def ajustar(sesion: Session, datos: AjusteEntrada, actor: Usuario) -> tuple[
     MovimientoInventario, Decimal
 ]:
     """RF-INV-04: entrada o salida autorizada, con motivo y registro en el kardex."""
+    if datos.cantidad <= 0:
+        raise ErrorNegocio("La cantidad del ajuste debe ser mayor que cero.")
     try:
         with transaccion(sesion):
             producto = _producto(sesion, datos.id_producto)
