@@ -6,11 +6,11 @@
 
 API REST para seguir la mercadería desde la compra al proveedor hasta la venta y el cierre de caja.
 
-[![Integración continua](https://github.com/aledash3/sigem-sj-backend/actions/workflows/ci.yml/badge.svg?branch=desarrollo)](https://github.com/aledash3/sigem-sj-backend/actions/workflows/ci.yml)
-[![Python 3.13](https://img.shields.io/badge/Python-3.13-234665)](pyproject.toml)
-[![FastAPI](https://img.shields.io/badge/API-FastAPI-087F78)](app/main.py)
-[![PostgreSQL](https://img.shields.io/badge/Datos-PostgreSQL-335E83)](docker-compose.yml)
-[![Docker Compose](https://img.shields.io/badge/Docker-Compose-1664A5)](Dockerfile)
+[![Integración continua](https://img.shields.io/github/actions/workflow/status/aledash3/sigem-sj-backend/ci.yml?branch=desarrollo&label=CI&style=for-the-badge&logo=githubactions&logoColor=white&labelColor=19354C)](https://github.com/aledash3/sigem-sj-backend/actions/workflows/ci.yml)
+[![Python 3.13](https://img.shields.io/badge/Python-3.13-356A96?style=for-the-badge&logo=python&logoColor=white&labelColor=19354C)](pyproject.toml)
+[![FastAPI](https://img.shields.io/badge/API-FastAPI-087F78?style=for-the-badge&logo=fastapi&logoColor=white&labelColor=19354C)](app/main.py)
+[![PostgreSQL](https://img.shields.io/badge/Datos-PostgreSQL-335E83?style=for-the-badge&logo=postgresql&logoColor=white&labelColor=19354C)](docker-compose.yml)
+[![Docker Compose](https://img.shields.io/badge/Docker-Compose-1664A5?style=for-the-badge&logo=docker&logoColor=white&labelColor=19354C)](Dockerfile)
 
 [Inicio rápido](#inicio-rápido) · [Módulos](#módulos) · [Documentación](#documentación) · [Equipo](#equipo)
 
