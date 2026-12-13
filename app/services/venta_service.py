@@ -41,7 +41,7 @@ from app.schemas.venta_schema import (
     TotalesTurno,
     VentaEntrada,
 )
-from app.services import bitacora_service, comprobante_service, promocion_service
+from app.services import bitacora_service, cliente_service, comprobante_service, promocion_service
 from app.services import venta_integraciones as integraciones
 from app.services.errores import Conflicto, ErrorNegocio, NoEncontrado
 from app.services.identificacion import validar_identificacion
@@ -172,6 +172,8 @@ def registrar(sesion: Session, datos: VentaEntrada, cajero: Usuario) -> tuple[Ve
                     raise ErrorNegocio(str(error)) from error
             else:
                 recibido, vuelto = totales.total, CERO
+            if datos.id_cliente is not None:
+                cliente_service.validar_venta(sesion, datos.id_cliente, datos.medio_pago == FIADO)
             comprador = _comprador(sesion, datos) if datos.solicita_factura else None
 
             venta = Venta(

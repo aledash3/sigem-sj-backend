@@ -81,6 +81,23 @@ El cajero y el administrador operan su propio turno. El administrador puede cons
 | GET `/api/caja/turnos/{id_turno}` | Sin cuerpo | Devuelve ventas por medio de pago, ingresos, egresos y efectivo esperado. |
 | POST `/api/caja/turnos/{id_turno}/cierre` | `{"efectivo_contado":"35.00","transferencias_verificadas":"0"}` | Guarda el arqueo en la bitácora y bloquea el turno. Si el efectivo no cuadra, exige `observacion` (422). |
 
+### Clientes y fiados (#6)
+
+El cajero y el administrador pueden buscar y registrar clientes. Solo el administrador cambia el límite. El abono exige un turno abierto del usuario autenticado. Swagger muestra los cuerpos y errores en `/docs`.
+
+| Método y ruta | Uso |
+| --- | --- |
+| POST /api/clientes | Registrar nombre completo, teléfono, correo de hasta 120 caracteres e identificación única de 10 o 13 dígitos. |
+| GET /api/clientes?q=Ana | Buscar por nombre o prefijo de identificación. Devuelve hasta 100 coincidencias. |
+| PUT /api/clientes/{id}/limite | Fijar el límite en dólares. Empieza en cero y no puede bajar de la deuda. |
+| GET /api/clientes/{id} | Consultar saldo, mora, movimientos, frecuencia, cinco productos por cantidad y medio habitual. |
+| POST /api/clientes/{id}/abonos | Enviar monto positivo e id_turno. Se registra un solo ingreso de efectivo por abono. |
+| GET /api/clientes/{id}/compras?desde=2026-01-01&hasta=2026-01-31 | Consultar ventas confirmadas. Ambas fechas son opcionales e inclusivas en Ecuador. |
+
+Ventas recibe id_cliente. Un fiado bloquea al cliente hasta confirmar el cobro. Un abono se aplica por fecha de deuda y luego por número de venta. La anulación revierte una deuda sin abonos. Si el turno sigue abierto, Caja descuenta el fiado del subtotal y conserva el movimiento original. El efectivo esperado y los arqueos cerrados se mantienen intactos. Si ya recibió pagos se rechaza con 409 para preservar el efectivo registrado. Los umbrales iniciales son más de 30 días de mora y 8 compras en 30 días. Se ajustan con dias_mora, compras_cliente_frecuente y dias_cliente_frecuente.
+
+Para verificar el caso de aceptación con Docker, ejecutar `docker compose exec api python -m pytest -q tests/test_cliente.py`. La prueba de dos cajas simultáneas usa PostgreSQL en CI.
+
 ### Integración con Ventas y Clientes
 
 Las siguientes funciones de [caja_service](app/services/caja_service.py) reciben la misma sesión y el usuario autenticado dentro de la transacción de origen. Los importes son `Decimal`. Los módulos de Ventas (#4) y Clientes (#6) deben llamar a estas funciones al confirmar sus respectivas operaciones.
@@ -233,7 +250,7 @@ El [flujo de GitHub Actions](.github/workflows/ci.yml) se ejecuta en cada PR hac
 | --- | --- |
 | `calidad` | Ruff analiza el código de `app/` y `tests/`. |
 | `pruebas` | Pytest ejecuta las pruebas y exige al menos un 70 % de cobertura en `app.services`. |
-| `construccion` | Docker construye la imagen local del backend sin publicarla. |
+| `construccion` | Docker construye el backend, inicia la API con PostgreSQL temporal, verifica la ruta de Clientes en OpenAPI y ejecuta las pruebas de concurrencia de Clientes y Ventas en una base exclusiva. |
 
 Si falla un control, abre sus detalles en el PR, corrige el problema y sube el cambio a la misma rama. Los controles usan `--locked` para detectar si falta actualizar `uv.lock`.
 
@@ -257,6 +274,7 @@ El equipo utilizó herramientas de IA generativa para desarrollar, revisar y pro
 | David Cruz | OpenAI | Codex | Reportes | [#12](https://github.com/aledash3/sigem-sj-backend/pull/12) |
 | Patricio Proaño | Anthropic | Claude Code | Configuración | [#8](https://github.com/aledash3/sigem-sj-backend/pull/8) |
 | Antony Cajamarca | Anthropic | Claude | Ventas | [#14](https://github.com/aledash3/sigem-sj-backend/pull/14) |
+| Hugo Saldarriaga | OpenAI | Codex | Clientes y fiados | [#17](https://github.com/aledash3/sigem-sj-backend/pull/17) |
 
 ### Alcance del uso de IA
 
@@ -265,6 +283,7 @@ El equipo utilizó herramientas de IA generativa para desarrollar, revisar y pro
 | David Cruz | Inicialización del repositorio, implementación de Caja y Reportes, gestión de dependencias con uv, integración continua, pruebas y documentación. | Ruff, Pytest, PostgreSQL, Docker y GitHub Actions. |
 | Antony Cajamarca | Implementación de Ventas (cálculo de IVA y vuelto, cobro idempotente, promociones, anulación, factura SRI simulada), integración con Caja y Reportes, correcciones de la revisión del PR #14 (idempotencia, identificación del comprador, secuencial de facturas y reversión en caja), pruebas y documentación. | Ruff, Pytest, PostgreSQL, Docker, Swagger y GitHub Actions. |
 | Patricio Proaño | Correcciones solicitadas en la revisión del PR #8 sobre herencia del IVA, campos nulos, tipos y rangos de parámetros, validación de `JWT_SECRETO`, inmutabilidad de la bitácora y estilo del código. | Ruff, Pytest, PostgreSQL y GitHub Actions. |
+| Hugo Saldarriaga | Clientes, fiados, abonos, integración con Ventas y Caja, pruebas e integración continua. | Ruff, Pytest, PostgreSQL, Docker y validación de OpenAPI. |
 
 ### Responsabilidad académica
 

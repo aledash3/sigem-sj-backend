@@ -132,7 +132,7 @@ async def test_fiado_requiere_cliente(cliente, cajero, queso):
     assert (await cliente.post(RUTA, headers=cajero, json=datos)).status_code == 422
 
 
-async def test_fiado_sin_credito_no_cambia_venta_ni_stock_ni_deuda(cliente, cajero, motor, queso, monkeypatch):
+async def test_fiado_sin_credito_no_cambia_venta_ni_stock_ni_deuda(comprador, cliente, cajero, motor, queso, monkeypatch):
     deudas = []
 
     def credito_insuficiente(sesion, id_cliente, id_venta, monto, usuario):
@@ -147,21 +147,21 @@ async def test_fiado_sin_credito_no_cambia_venta_ni_stock_ni_deuda(cliente, caje
     assert (await cliente.get(RUTA, headers=cajero)).json() == []
 
 
-async def test_fiado_con_credito(cliente, cajero, motor, queso, monkeypatch):
+async def test_fiado_con_credito(comprador, cliente, cajero, motor, queso, monkeypatch):
     deudas = []
     monkeypatch.setattr(venta_integraciones, "registrar_fiado",
                         lambda sesion, id_cliente, id_venta, monto, usuario: deudas.append((id_cliente, monto)))
-    datos = venta("f-3", [(queso["id"], 1)], medio="FIADO", recibido=None, id_cliente=7)
+    datos = venta("f-3", [(queso["id"], 1)], medio="FIADO", recibido=None, id_cliente=1)
     cuerpo = (await cliente.post(RUTA, headers=cajero, json=datos)).json()
-    assert cuerpo["medio_pago"] == "FIADO" and cuerpo["id_cliente"] == 7
-    assert deudas == [(7, Decimal("6.70"))]
+    assert cuerpo["medio_pago"] == "FIADO" and cuerpo["id_cliente"] == 1
+    assert deudas == [(1, Decimal("6.70"))]
     assert stock(motor, queso["id"]) == 9
 
 
-async def test_fiado_provisional_se_rechaza(cliente, cajero, queso):
+async def test_fiado_sin_registro_se_rechaza(cliente, cajero, queso):
     datos = venta("f-4", [(queso["id"], 1)], medio="FIADO", recibido=None, id_cliente=1)
     respuesta = await cliente.post(RUTA, headers=cajero, json=datos)
-    assert respuesta.status_code == 409 and "#6" in respuesta.json()["detail"]
+    assert respuesta.status_code == 409 and "cliente registrado" in respuesta.json()["detail"]
 
 
 # --- Caja (#5) --------------------------------------------------------------------------------
@@ -335,7 +335,7 @@ async def test_reenvio_con_otro_contenido_es_conflicto(cliente, cajero, motor, q
     assert len((await cliente.get(RUTA, headers=cajero)).json()) == 1
 
 
-async def test_reenvio_con_otra_referencia_o_cliente_es_conflicto(cliente, cajero, queso, monkeypatch):
+async def test_reenvio_con_otra_referencia_o_cliente_es_conflicto(comprador, cliente, cajero, queso, monkeypatch):
     monkeypatch.setattr(venta_integraciones, "registrar_fiado", lambda *args: None)
     qr = venta("dup-2", [(queso["id"], 1)], medio="QR", recibido=None, referencia_pago="QR-1",
                pago_verificado=True)
