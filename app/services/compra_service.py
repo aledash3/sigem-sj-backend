@@ -5,6 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import transaccion
+from app.models.producto import Producto
 from app.models.proveedor import CompraProveedor, DetalleCompraProveedor
 from app.models.usuario import Usuario
 from app.repositories import (
@@ -14,9 +15,10 @@ from app.repositories import (
 )
 from app.schemas.proveedor_schema import CompraEntrada
 from app.services import bitacora_service, proveedor_service
-from app.services.errores import Conflicto, NoEncontrado
+from app.services.errores import Conflicto, ErrorNegocio, NoEncontrado
 
 CENTAVO = Decimal("0.01")
+LIMITE_IMPORTE = Decimal("999999999999.99")
 
 
 def _dinero(valor: Decimal) -> Decimal:
@@ -30,10 +32,19 @@ def _duplicado(error: IntegrityError) -> Conflicto:
     raise error
 
 
-def _validar_detalles(sesion: Session, detalles) -> None:
+def _productos(sesion: Session, detalles) -> dict[int, Producto]:
+    """Carga cada producto una vez; su tarifa_iva define el IVA de la línea."""
+    productos: dict[int, Producto] = {}
     for detalle in detalles:
-        if producto_repository.buscar_por_id(sesion, detalle.id_producto) is None:
+        if detalle.cantidad <= 0 or detalle.costo_unitario < 0:
+            raise ErrorNegocio(
+                "La cantidad debe ser mayor que cero y el costo no puede ser negativo."
+            )
+        producto = producto_repository.buscar_por_id(sesion, detalle.id_producto)
+        if producto is None:
             raise NoEncontrado(f"El producto {detalle.id_producto} no existe.")
+        productos[detalle.id_producto] = producto
+    return productos
 
 
 def obtener(sesion: Session, id_compra: int) -> CompraProveedor:
@@ -50,6 +61,8 @@ def buscar(
     hasta: date | None,
     estado_pago: str | None,
 ) -> list[CompraProveedor]:
+    if desde is not None and hasta is not None and desde > hasta:
+        raise ErrorNegocio("La fecha inicial debe ser anterior o igual a la final.")
     return compra_repository.buscar(
         sesion, id_proveedor, desde, hasta, estado_pago
     )
@@ -70,19 +83,45 @@ def registrar(
                     raise Conflicto("El pedido pertenece a otro proveedor.")
                 if pedido.estado == "CANCELADO":
                     raise Conflicto("No se puede facturar un pedido cancelado.")
-            _validar_detalles(sesion, datos.detalles)
+                if pedido.estado == "RECIBIDO":
+                    raise Conflicto("El pedido ya fue recibido; no admite otra factura.")
+            productos_por_id = _productos(sesion, datos.detalles)
 
-            detalles = [
-                DetalleCompraProveedor(
-                    id_producto=detalle.id_producto,
-                    cantidad=detalle.cantidad,
-                    costo_unitario=detalle.costo_unitario,
-                    subtotal_linea=_dinero(detalle.cantidad * detalle.costo_unitario),
+            detalles = []
+            valor_iva = Decimal(0)
+            for detalle in datos.detalles:
+                producto = productos_por_id[detalle.id_producto]
+                base = _dinero(detalle.cantidad * detalle.costo_unitario)
+                if base > LIMITE_IMPORTE:
+                    raise ErrorNegocio(
+                        "El subtotal de una línea excede el máximo permitido."
+                    )
+                valor_iva += _dinero(base * producto.tarifa_iva / Decimal(100))
+                detalles.append(
+                    DetalleCompraProveedor(
+                        id_producto=detalle.id_producto,
+                        cantidad=detalle.cantidad,
+                        costo_unitario=detalle.costo_unitario,
+                        subtotal_linea=base,
+                    )
                 )
-                for detalle in datos.detalles
-            ]
-            subtotal = sum((detalle.subtotal_linea for detalle in detalles), Decimal(0))
-            valor_iva = _dinero(datos.valor_iva)
+            subtotal = sum(
+                (detalle.subtotal_linea for detalle in detalles), Decimal(0)
+            )
+            valor_iva = _dinero(valor_iva)
+            if (
+                subtotal > LIMITE_IMPORTE
+                or valor_iva > LIMITE_IMPORTE
+                or subtotal + valor_iva > LIMITE_IMPORTE
+            ):
+                raise ErrorNegocio(
+                    "El total de la factura excede el máximo permitido."
+                )
+            if datos.valor_iva is not None and _dinero(datos.valor_iva) != valor_iva:
+                raise ErrorNegocio(
+                    "El IVA enviado no coincide con el calculado por el servidor "
+                    f"({valor_iva})."
+                )
             compra = CompraProveedor(
                 id_proveedor=datos.id_proveedor,
                 id_pedido=datos.id_pedido,

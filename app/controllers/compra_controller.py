@@ -1,7 +1,7 @@
 from datetime import date
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Path, Query, status
 from sqlalchemy.orm import Session
 
 from app.database import obtener_sesion
@@ -42,7 +42,7 @@ def buscar(
     summary="Consultar factura de compra",
     responses=errores(**COMPRA),
 )
-def obtener(id_compra: int, sesion: Sesion, _: UsuarioActual) -> CompraRespuesta:
+def obtener(id_compra: Annotated[int, Path(gt=0)], sesion: Sesion, _: UsuarioActual) -> CompraRespuesta:
     return compra_service.obtener(sesion, id_compra)
 
 
@@ -70,7 +70,9 @@ def registrar(
     ),
 )
 def pagar(
-    id_compra: int, sesion: Sesion, actor: SoloAdministrador
+    id_compra: Annotated[int, Path(gt=0)],
+    sesion: Sesion,
+    actor: SoloAdministrador,
 ) -> CompraRespuesta:
     """RF-PROV-06. Marca la factura como PAGADA; la recepción sigue siendo independiente."""
     return compra_service.pagar(sesion, id_compra, actor)

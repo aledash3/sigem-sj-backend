@@ -1,7 +1,7 @@
 from datetime import date
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Path, Query, status
 from sqlalchemy.orm import Session
 
 from app.database import obtener_sesion
@@ -46,7 +46,7 @@ def buscar(
     summary="Consultar pedido",
     responses=errores(**PEDIDO),
 )
-def obtener(id_pedido: int, sesion: Sesion, _: UsuarioActual) -> PedidoRespuesta:
+def obtener(id_pedido: Annotated[int, Path(gt=0)], sesion: Sesion, _: UsuarioActual) -> PedidoRespuesta:
     return pedido_service.obtener(sesion, id_pedido)
 
 
@@ -69,7 +69,7 @@ def registrar(
     responses=errores(**PEDIDO, e409="El pedido ya no está pendiente", e422="Estado inválido"),
 )
 def cambiar_estado(
-    id_pedido: int,
+    id_pedido: Annotated[int, Path(gt=0)],
     datos: PedidoEstadoEntrada,
     sesion: Sesion,
     actor: Gestion,

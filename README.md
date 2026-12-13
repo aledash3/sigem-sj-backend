@@ -126,18 +126,20 @@ Administrador y bodeguero gestionan proveedores, pedidos y compras; cualquier se
 | Método y ruta | Rol | Requisito |
 | --- | --- | --- |
 | GET `/api/proveedores`, `/api/proveedores/{id}` | Cualquier sesión | Consulta por razón social o RUC exacto, y filtro `activo` |
-| POST `/api/proveedores` | Administrador, bodeguero | RF-PROV-01 y 02: RUC único de 13 dígitos y plazo de pago no negativo |
+| POST `/api/proveedores` | Administrador, bodeguero | RF-PROV-01 y 02: RUC único de 13 dígitos, correo válido de hasta 120 caracteres y plazo de pago no negativo |
 | PATCH `/api/proveedores/{id}` | Administrador, bodeguero | RF-PROV-02: edición parcial y activación o desactivación |
 | GET `/api/pedidos`, `/api/pedidos/{id}` | Cualquier sesión | RF-PROV-04: filtros por proveedor, fechas y estado |
 | POST `/api/pedidos` | Administrador, bodeguero | RF-PROV-03: el pedido nace `PENDIENTE` y no mueve stock |
 | PATCH `/api/pedidos/{id}/estado` | Administrador, bodeguero | RF-PROV-04: solo `PENDIENTE` pasa a `RECIBIDO` o `CANCELADO` |
 | GET `/api/compras`, `/api/compras/{id}` | Cualquier sesión | RF-PROV-06: historial por proveedor, fechas y estado de pago |
-| POST `/api/compras` | Administrador, bodeguero | RF-PROV-05: el servidor calcula subtotal e IVA; número único por proveedor |
+| POST `/api/compras` | Administrador, bodeguero | RF-PROV-05: el servidor calcula el IVA con la tarifa del producto (15 % vigente) y lo redondea a centavos; si se envía `valor_iva`, debe coincidir o responde 422; número único por proveedor |
 | PATCH `/api/compras/{id}/pago` | Administrador | RF-PROV-06: marca `PAGADA`; la recepción es independiente |
 
-Las facturas nacen con `estado_pago = PENDIENTE` y `estado_recepcion = PENDIENTE`. Registrar un pedido o una compra no modifica `producto.stock_actual`: la recepción de mercancía corresponde a Inventario (#3). Los importes se guardan como `Decimal` y el pago solo lo registra el administrador.
+Las facturas nacen con `estado_pago = PENDIENTE` y `estado_recepcion = PENDIENTE`. El `valor_iva` es opcional en la petición: el servidor suma por línea `subtotal_linea × tarifa_iva / 100` (15 % en el escenario vigente) y redondea a centavos; un valor enviado distinto al calculado devuelve 422. Registrar un pedido o una compra no modifica `producto.stock_actual`: la recepción de mercancía corresponde a Inventario (#3). Los importes se guardan como `Decimal` y el pago solo lo registra el administrador.
 
-La [prueba del issue #2](tests/test_proveedor.py) cubre alta y edición con RUC duplicado, pedidos de tres productos, cancelación, compras con IVA, pago único y permisos por rol.
+Validación de entrada: los identificadores de ruta deben ser mayores que cero, las cantidades mayores que cero, los costos e IVA no negativos y cada pedido o factura admite hasta 100 líneas. Un rango de fechas invertido también devuelve 422.
+
+La [prueba del issue #2](tests/test_proveedor.py) cubre alta y edición con RUC duplicado, correo de hasta 120 caracteres, pedidos de tres productos, cancelación, IVA calculado al 15 %, rechazo de un IVA incoherente, pago único y permisos por rol.
 
 ## Módulo de Inventario
 

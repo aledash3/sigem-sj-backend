@@ -24,7 +24,11 @@ class ProveedorEntrada(Entrada):
         min_length=1, max_length=150, examples=["Distribuidora Andina"]
     )
     telefono: str = Field(min_length=1, max_length=20, examples=["0990000000"])
-    correo: EmailStr = Field(examples=["ventas@example.org"])
+    correo: EmailStr = Field(
+        max_length=120,
+        examples=["ventas@example.org"],
+        description="Correo válido de hasta 120 caracteres.",
+    )
     plazo_pago_dias: int = Field(default=0, ge=0, le=365, examples=[30])
 
 
@@ -34,7 +38,7 @@ class ProveedorCambios(Entrada):
     ruc: str = Field(default=None, min_length=13, max_length=13, pattern=r"^\d{13}$")
     razon_social: str = Field(default=None, min_length=1, max_length=150)
     telefono: str = Field(default=None, min_length=1, max_length=20)
-    correo: EmailStr = Field(default=None)
+    correo: EmailStr = Field(default=None, max_length=120)
     plazo_pago_dias: int = Field(default=None, ge=0, le=365)
     activo: bool = Field(default=None)
 
@@ -56,7 +60,7 @@ class DetallePedidoEntrada(Entrada):
 class PedidoEntrada(Entrada):
     id_proveedor: int = Field(gt=0, examples=[1])
     fecha: date = Field(default_factory=date.today, examples=["2026-12-12"])
-    detalles: list[DetallePedidoEntrada] = Field(min_length=1)
+    detalles: list[DetallePedidoEntrada] = Field(min_length=1, max_length=100)
 
     @model_validator(mode="after")
     def _sin_productos_repetidos(self) -> "PedidoEntrada":
@@ -83,8 +87,16 @@ class CompraEntrada(Entrada):
         min_length=1, max_length=30, examples=["001-001-000000123"]
     )
     fecha_compra: date = Field(default_factory=date.today, examples=["2026-12-12"])
-    valor_iva: Decimal = Field(default=Decimal(0), examples=["0.12"], **Importe)
-    detalles: list[DetalleCompraEntrada] = Field(min_length=1)
+    valor_iva: Decimal | None = Field(
+        default=None,
+        examples=["0.15"],
+        description=(
+            "Opcional. El servidor calcula el 15 % del subtotal; si se envía, "
+            "el importe debe coincidir."
+        ),
+        **Importe,
+    )
+    detalles: list[DetalleCompraEntrada] = Field(min_length=1, max_length=100)
 
     @model_validator(mode="after")
     def _sin_productos_repetidos(self) -> "CompraEntrada":
