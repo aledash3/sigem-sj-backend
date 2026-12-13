@@ -28,8 +28,7 @@ class Venta(Base):
     id_origen: Mapped[str] = mapped_column(String(60), unique=True)
     id_usuario: Mapped[int] = mapped_column(ForeignKey("usuario.id"))
     id_turno: Mapped[int] = mapped_column(ForeignKey("turno_caja.id"), index=True)
-    # Se convertirá en ForeignKey("cliente.id") al integrar Clientes (#6).
-    id_cliente: Mapped[int | None] = mapped_column(index=True)
+    id_cliente: Mapped[int | None] = mapped_column(ForeignKey("cliente.id_cliente"), index=True)
     fecha_hora: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=ahora_ecuador)
     medio_pago: Mapped[str] = mapped_column(String(15))
     referencia_pago: Mapped[str | None] = mapped_column(String(60))

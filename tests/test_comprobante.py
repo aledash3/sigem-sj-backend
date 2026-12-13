@@ -140,7 +140,7 @@ async def test_ruc_y_cedula_validos(cliente, cajero, negocio, queso, identificac
     assert ET.fromstring(xml).findtext("infoFactura/tipoIdentificacionComprador") == tipo
 
 
-async def test_datos_de_clientes_tambien_se_validan(cliente, cajero, negocio, queso, monkeypatch):
+async def test_datos_de_clientes_tambien_se_validan(comprador, cliente, cajero, negocio, queso, monkeypatch):
     from app.services import venta_integraciones
 
     datos = venta("fi-3", [(queso["id"], 1)], solicita_factura=True, id_cliente=1)

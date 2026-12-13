@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from app.controllers import (
     caja_controller,
     categoria_controller,
+    cliente_controller,
     compra_controller,
     comprobante_controller,
     parametro_controller,
@@ -48,6 +49,7 @@ for controlador in (
     parametro_controller,
     proveedor_controller,
     pedido_controller,
+    cliente_controller,
     compra_controller,
     caja_controller,
     reporte_controller,

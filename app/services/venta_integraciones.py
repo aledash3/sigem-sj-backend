@@ -4,12 +4,11 @@ Ventas coordina el cobro en una sola sesión (guía, acuerdo 01): llama a estas 
 su transacción y no confirma nada por su cuenta. Si cualquiera lanza un ``ErrorNegocio``, la
 venta, el stock y la deuda vuelven a su estado anterior.
 
-Cada función tiene por ahora una versión PROVISIONAL. Al integrar su módulo, el responsable
-reemplaza el cuerpo para que llame a su servicio y mantiene la firma:
+Estado de las integraciones:
 
 - Alan (#3): ``descontar_stock`` y ``restituir_stock``, con lotes FEFO y kardex.
 - David (#5): YA INTEGRADO. ``validar_turno`` y ``registrar_cobro_caja`` usan ``caja_service``.
-- Hugo (#6): ``registrar_fiado``, ``revertir_fiado`` y ``datos_facturacion``.
+- Hugo (#6): YA INTEGRADO. ``registrar_fiado``, ``revertir_fiado`` y ``datos_facturacion``.
 """
 
 from decimal import Decimal
@@ -20,9 +19,12 @@ from sqlalchemy.orm import Session
 from app.models.producto import Producto
 from app.models.usuario import Usuario
 from app.models.venta import Venta
-from app.services import caja_service
-from app.services.errores import Conflicto, NoEncontrado
-from app.services.sri import Comprador
+from app.services import caja_service, cliente_service
+from app.services.errores import Conflicto
+
+datos_facturacion = cliente_service.datos_facturacion
+registrar_fiado = cliente_service.registrar_fiado
+revertir_fiado = cliente_service.revertir_fiado
 
 
 def validar_turno(sesion: Session, id_turno: int, usuario: Usuario) -> None:
@@ -79,23 +81,3 @@ def restituir_stock(sesion: Session, producto: Producto, cantidad: Decimal, id_v
                     usuario: Usuario) -> None:
     """PROVISIONAL (#3): devuelve las unidades de una venta anulada."""
     producto.stock_actual += cantidad
-
-
-def registrar_fiado(sesion: Session, id_cliente: int, id_venta: int, monto: Decimal, usuario: Usuario) -> None:
-    """Debe lanzar Conflicto si el cliente no existe o el monto supera su crédito disponible.
-
-    PROVISIONAL (#6): rechaza el fiado hasta que exista el módulo de Clientes.
-    """
-    raise Conflicto("El fiado estará disponible cuando se integre el módulo de Clientes (#6).")
-
-
-def revertir_fiado(sesion: Session, id_venta: int, usuario: Usuario) -> None:
-    """Anula la deuda que generó una venta a fiado. PROVISIONAL (#6)."""
-    raise Conflicto("No se puede revertir el fiado hasta integrar el módulo de Clientes (#6).")
-
-
-def datos_facturacion(sesion: Session, id_cliente: int) -> Comprador:
-    """Identificación, nombre y correo del cliente para la factura. PROVISIONAL (#6)."""
-    raise NoEncontrado(
-        "Clientes (#6) aún no está integrado: envíe los datos en cliente_factura."
-    )
