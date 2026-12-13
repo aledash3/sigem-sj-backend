@@ -2,9 +2,9 @@
 
 API REST del Grupo 01 para la tarea T02_03 de Ingeniería de Software.
 
-**Estado actual.** Módulo de Configuración (RF-CF-01 a 07): sesiones con roles, usuarios, categorías, productos, precios, IVA, parámetros del negocio y bitácora de auditoría. El ejemplo de categorías muestra cómo conectar FastAPI, Pydantic y SQLAlchemy con una arquitectura por capas.
+**Estado actual.** Configuración (RF-CF-01 a 07) gestiona sesiones, usuarios, catálogo, precios, IVA, parámetros y auditoría. Caja (RF-CAJ-01 a 10) gestiona turnos, movimientos, arqueo y cierre. [Reportes](#módulo-de-reportes) (RF-REP-01 a 09) consulta y exporta los datos disponibles.
 
-[Requisitos de los módulos](docs/requisitos.md) · [Diseño por capas](docs/diseno.md) · [Pruebas](#pruebas) · [Cómo colaborar](#cómo-colaborar)
+[Requisitos de los módulos](docs/requisitos.md) · [Diseño por capas](docs/diseno.md) · [Pruebas](#dependencias-y-pruebas) · [Cómo colaborar](#cómo-colaborar)
 
 ## Inicio rápido
 
@@ -25,7 +25,7 @@ En PowerShell, copiar el ejemplo una sola vez.
 Copy-Item .env.example .env
 ```
 
-En Linux o macOS, usar `cp .env.example .env`. Abrir `.env` y completar `POSTGRES_PASSWORD` con una contraseña local nueva y `JWT_SECRETO` con un valor aleatorio propio (por ejemplo, `python -c "import secrets; print(secrets.token_hex(32))"`). Si ya tenías un `.env`, agrega solo `JWT_SECRETO`. Mantener `POSTGRES_HOST=db` para que la API encuentre el contenedor de PostgreSQL. Git excluye el archivo `.env`.
+En Linux o macOS, usar `cp .env.example .env`. Abrir `.env` y completar `POSTGRES_PASSWORD` con una contraseña local nueva y `JWT_SECRETO` con un valor aleatorio propio de al menos 32 caracteres; la API no arranca con uno vacío o más corto (por ejemplo, `python -c "import secrets; print(secrets.token_hex(32))"`). Si ya tenías un `.env`, agrega solo `JWT_SECRETO`. Mantener `POSTGRES_HOST=db` para que la API encuentre el contenedor de PostgreSQL. Git excluye el archivo `.env`.
 
 ### 3. Iniciar la API
 
@@ -70,6 +70,55 @@ No hay usuarios ni contraseñas en el repositorio. Con la base vacía, cada inte
 - **Producto:** `Producto.stock_actual` lo modifica solo Inventario. Las llaves foráneas apuntan a `producto.id`, `usuario.id` y `categoria.id`.
 - **Pruebas:** `tests/conftest.py` ofrece las fixtures `cliente`, `admin`, `cajero` y `producto`, y la función `crear_usuario`.
 
+## Módulo de Caja
+
+El cajero y el administrador operan su propio turno. El administrador puede consultar también los de otros usuarios. En Swagger, autoriza la sesión y conserva el `id` que devuelve la apertura.
+
+| Método y ruta | Datos de ejemplo | Resultado |
+| --- | --- | --- |
+| POST `/api/caja/turnos` | `{"monto_inicial":"50.00"}` | Abre el turno a nombre del usuario autenticado. Una segunda apertura devuelve 409. |
+| POST `/api/caja/turnos/{id_turno}/movimientos` | `{"tipo":"EGRESO","monto":"15.00","concepto":"Pago al panadero"}` | Registra un egreso o un `INGRESO` manual. |
+| GET `/api/caja/turnos/{id_turno}` | Sin cuerpo | Devuelve ventas por medio de pago, ingresos, egresos y efectivo esperado. |
+| POST `/api/caja/turnos/{id_turno}/cierre` | `{"efectivo_contado":"35.00","transferencias_verificadas":"0"}` | Guarda el arqueo en la bitácora y bloquea el turno. Si el efectivo no cuadra, exige `observacion` (422). |
+
+### Integración con Ventas y Clientes
+
+Las siguientes funciones de [caja_service](app/services/caja_service.py) reciben la misma sesión y el usuario autenticado dentro de la transacción de origen. Los importes son `Decimal`. Los módulos de Ventas (#4) y Clientes (#6) deben llamar a estas funciones al confirmar sus respectivas operaciones.
+
+- `registrar_venta(sesion, id_turno, actor, id_venta, monto, medio_pago)` recibe el total de venta sin vuelto. Los medios son `EFECTIVO`, `TRANSFERENCIA`, `QR` y `FIADO`. El resumen agrupa QR y transferencias.
+- `registrar_abono(sesion, id_turno, actor, id_abono, monto)` recibe una sola vez cada abono en efectivo, aunque se reparta entre varios fiados. Se suma a ingresos. Evita ingresarlo también como movimiento manual.
+
+Un cobro repetido del mismo tipo e identificador o un turno cerrado produce un conflicto (409). Deja que el error revierta la transacción completa.
+
+La [prueba del issue #5](tests/test_caja.py) comprueba que $50 iniciales + $30 vendidos en efectivo + $10 de abono − $15 de egreso dan $75. Con $73 contados, solo permite cerrar al justificar los −$2.
+
+## Módulo de Reportes
+
+En Swagger, abre **Reportes** con sesión de administrador. Las ocho rutas son de lectura (`GET`). Elige `formato=json`, `pdf` o `xlsx` con los mismos filtros. El cajero puede obtener solo sus propios cierres. Tanto la consulta como los archivos aplican el mismo control de permisos.
+
+| Ruta bajo `/api/reportes/` | Filtros | Resultado |
+| --- | --- | --- |
+| `diario` | `dia` opcional | Ventas por medio de pago y alertas de stock y caducidad. |
+| `inventario` | `id_categoria` opcional | Stock activo, costo y valor por producto y categoría. |
+| `sin-movimiento` | `dias` y `dia` opcionales | Última venta y valor inmovilizado. Incluye artículos sin ventas anteriores. |
+| `ventas` | `desde`, `hasta` | Cantidades, ventas, base sin IVA, costo histórico y utilidad bruta por producto y categoría. |
+| `horarios` | `desde`, `hasta` | Número de ventas y total por día de la semana y hora. |
+| `cierres` | `desde`, `hasta`, `id_cajero` opcional | Turnos cerrados, importes de Caja y detalle separado de anulaciones. |
+| `clientes-frecuentes` | `desde`, `hasta`, `minimo_visitas` opcional | Clientes ordenados por monto, con visitas y última compra. |
+| `mensual` | `anio`, `mes` | Base imponible, IVA y total por comprobante, más compras por proveedor. |
+
+Por ejemplo, `GET /api/reportes/ventas?desde=2026-12-01&hasta=2026-12-31&formato=xlsx`. Las fechas incluyen ambos días en la zona de Guayaquil. Solo se suman ventas confirmadas. El costo usa el valor histórico del detalle. La utilidad se calcula restando ese costo de la base sin IVA.
+
+### Datos que necesita cada módulo
+
+Reportes lee las tablas de la SDD sin crearlas ni modificarlas. Si falta una fuente, revisa `avisos` en JSON o las notas del archivo antes de usar los totales. Mientras falte `venta`, el panel y las franjas horarias muestran cobros de Caja sin conciliar. Los demás informes omiten las secciones que aún no se pueden calcular.
+
+- **Ventas (#4)** aporta `venta` y `detalle_venta` con fechas UTC, estados `CONFIRMADA` y `ANULADA`, medio, subtotal, IVA, total, cantidad, costo unitario y subtotal de línea. El resumen mensual usa `tipo_comprobante` si existe o identifica facturas por la relación con `comprobante_sri`.
+- **Inventario (#3)** actualiza `producto.stock_actual` y aporta `lote_caducidad`. El panel toma el stock actual y el umbral de días de Configuración.
+- **Proveedores (#2)** aporta `compra_proveedor` y `proveedor`. **Clientes (#6)** aporta `cliente` y Ventas registra `id_cliente` en cada compra asociada.
+
+Para comprobar los totales de los tres formatos y medir las consultas con 10.000 ventas ficticias, ejecuta `uv run --locked python -m pytest tests/test_reportes.py -q -s`. Las [pruebas](tests/test_reportes.py) usan tablas temporales aisladas.
+
 ## Probar el ejemplo de categorías
 
 | Método | Ruta | Resultado |
@@ -91,7 +140,11 @@ La primera solicitud devuelve `201`. Consultar **GET /api/categorias** para comp
 
 El ejemplo parte del catálogo de RF-CF-03. Para seguir la petición en el código, revisar el [controlador](app/controllers/categoria_controller.py), el [esquema](app/schemas/categoria_schema.py), el [servicio](app/services/categoria_service.py), el [repositorio](app/repositories/categoria_repository.py) y el [modelo](app/models/categoria.py).
 
-## Pruebas
+## Dependencias y pruebas
+
+Todo el backend comparte `pyproject.toml` y `uv.lock`. El primero declara las dependencias directas y el segundo fija las versiones resueltas para desarrollo, Docker y GitHub Actions. La imagen incluye el grupo `dev` para ejecutar las pruebas del equipo.
+
+### Con Docker
 
 Tras modificar código o pruebas, reconstruir la imagen para que Docker incluya los cambios.
 
@@ -100,7 +153,19 @@ docker compose up -d --build
 docker compose exec api python -m pytest -q --cov=app.services --cov-report=term-missing
 ```
 
-Las pruebas usan SQLite en memoria para aislar cada caso; las fixtures comunes están en [tests/conftest.py](tests/conftest.py). El ejemplo en Swagger utiliza la base PostgreSQL local. La cobertura se calcula sobre los servicios implementados.
+### Con Python local
+
+Instala [uv](https://docs.astral.sh/uv/getting-started/installation/) y configura `.env` como indica el paso 2. Desde la raíz del repositorio ejecuta
+
+```bash
+uv sync --locked
+uv run --locked ruff check app tests
+uv run --locked python -m pytest -q --cov=app.services --cov-report=term-missing --cov-fail-under=70
+```
+
+Las pruebas usan SQLite en memoria para aislar cada caso. Las fixtures comunes están en [tests/conftest.py](tests/conftest.py). El ejemplo en Swagger utiliza la base PostgreSQL local.
+
+Al actualizar tu rama desde `desarrollo`, ejecuta `uv sync --locked` o reconstruye la imagen de Docker. Para añadir una biblioteca usa `uv add nombre` o `uv add --dev nombre` si solo sirve para desarrollo. Incluye los cambios de `pyproject.toml` y `uv.lock` en el mismo commit. Si dos ramas cambian las dependencias, combina sus declaraciones en `pyproject.toml` y regenera el archivo de bloqueo con `uv lock`.
 
 ## Cómo colaborar
 
@@ -138,12 +203,47 @@ fix(caja): impide una segunda apertura del mismo cajero
 test(caja): comprueba el cierre con diferencia de efectivo
 ```
 
+## Integración continua
+
+El [flujo de GitHub Actions](.github/workflows/ci.yml) se ejecuta en cada PR hacia `desarrollo` o `main` y al actualizar esas ramas. Los tres controles se ejecutan en paralelo.
+
+| Control | Qué comprueba |
+| --- | --- |
+| `calidad` | Ruff analiza el código de `app/` y `tests/`. |
+| `pruebas` | Pytest ejecuta las pruebas y exige al menos un 70 % de cobertura en `app.services`. |
+| `construccion` | Docker construye la imagen local del backend sin publicarla. |
+
+Si falla un control, abre sus detalles en el PR, corrige el problema y sube el cambio a la misma rama. Los controles usan `--locked` para detectar si falta actualizar `uv.lock`.
+
 ## Uso diario
 
 - Consultar los registros con `docker compose logs api db`.
 - Detener los servicios con `docker compose down`. El volumen conserva los datos de PostgreSQL.
 - Volver a iniciar con `docker compose up -d`. Si cambiaron archivos, agregar `--build`.
 
-## Uso de IA
+## Uso de inteligencia artificial
 
-La base inicial se preparó con apoyo de OpenAI Codex. Cada integrante debe revisar el código que integre y documentar sus interacciones, pruebas y correcciones en el anexo individual de la T02_03. Mantener fuera del repositorio las credenciales, los datos personales y los informes individuales.
+El equipo utilizó herramientas de IA generativa para desarrollar, revisar y probar SIGEM-SJ.
+
+### Registro de herramientas utilizadas
+
+| Integrante | Empresa | Herramienta | Módulo o tarea | Pull request |
+| --- | --- | --- | --- | --- |
+| David Cruz | OpenAI | Codex | Integración continua | [#9](https://github.com/aledash3/sigem-sj-backend/pull/9) |
+| David Cruz | OpenAI | Codex | Gestión de dependencias | [#10](https://github.com/aledash3/sigem-sj-backend/pull/10) |
+| David Cruz | OpenAI | Codex | Caja | [#11](https://github.com/aledash3/sigem-sj-backend/pull/11) |
+| David Cruz | OpenAI | Codex | Reportes | [#12](https://github.com/aledash3/sigem-sj-backend/pull/12) |
+| Patricio Proaño | Anthropic | Claude Code | Configuración | [#8](https://github.com/aledash3/sigem-sj-backend/pull/8) |
+
+### Alcance del uso de IA
+
+| Integrante | Actividades asistidas | Métodos de verificación |
+| --- | --- | --- |
+| David Cruz | Inicialización del repositorio, implementación de Caja y Reportes, gestión de dependencias con uv, integración continua, pruebas y documentación. | Ruff, Pytest, PostgreSQL, Docker y GitHub Actions. |
+| Patricio Proaño | Correcciones solicitadas en la revisión del PR #8 sobre herencia del IVA, campos nulos, tipos y rangos de parámetros, validación de `JWT_SECRETO`, inmutabilidad de la bitácora y estilo del código. | Ruff, Pytest, PostgreSQL y GitHub Actions. |
+
+### Responsabilidad académica
+
+Cada integrante es responsable de comprender, revisar y validar sus contribuciones. En el anexo de su informe individual de la T02_03 debe documentar las consultas a la IA, las respuestas, las correcciones y las evidencias de verificación.
+
+Las credenciales, los datos personales de prueba y los informes individuales deben mantenerse fuera del repositorio público.

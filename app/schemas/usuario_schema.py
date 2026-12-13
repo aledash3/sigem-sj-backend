@@ -35,10 +35,12 @@ class UsuarioEntrada(AdministradorInicialEntrada):
 
 
 class UsuarioCambios(Entrada):
-    nombre_completo: str | None = Field(default=None, min_length=3, max_length=120)
-    correo: EmailStr | None = None
-    rol: str | None = Field(default=None, pattern=f"^({'|'.join(ROLES)})$")
-    contrasena: str | None = Field(default=None, min_length=8, max_length=72)
+    """Los campos se pueden omitir, pero no enviar como null (responde 422)."""
+
+    nombre_completo: str = Field(default=None, min_length=3, max_length=120)
+    correo: EmailStr = None
+    rol: str = Field(default=None, pattern=f"^({'|'.join(ROLES)})$")
+    contrasena: str = Field(default=None, min_length=8, max_length=72)
 
 
 class RolRespuesta(BaseModel):

@@ -18,25 +18,32 @@ class ProductoEntrada(Entrada):
     codigo_barras: str | None = Field(default=None, min_length=1, max_length=30, examples=["7861234567890"])
     nombre: str = Field(min_length=1, max_length=120, examples=["Leche"])
     id_categoria: int = Field(examples=[1])
-    costo_unitario: Decimal = Field(default=Decimal("0"), examples=["0.80"], **Dinero)
+    costo_unitario: Decimal = Field(default=Decimal(0), examples=["0.80"], **Dinero)
     precio_venta: Decimal = Field(examples=["1.10"], **Dinero)
     unidad_medida: str = Field(min_length=1, max_length=20, examples=["unidad"])
-    tarifa_iva: Decimal = Field(default=Decimal("0"), examples=["0"], **Tarifa)
-    stock_minimo: Decimal = Field(default=Decimal("0"), examples=[5], **Cantidad)
+    tarifa_iva: Decimal | None = Field(
+        default=None, examples=[None], **Tarifa,
+        description="Si se omite, el producto hereda el IVA configurado en su categoría (RF-CF-05).",
+    )
+    stock_minimo: Decimal = Field(default=Decimal(0), examples=[5], **Cantidad)
     es_perecible: bool = Field(default=False, examples=[True])
 
 
 class ProductoCambios(Entrada):
-    """El precio se cambia en PATCH /api/productos/{id}/precio para dejarlo en la bitácora."""
+    """El precio se cambia en PATCH /api/productos/{id}/precio para dejarlo en la bitácora.
+
+    Los campos se pueden omitir, pero solo codigo_barras admite null: los demás son obligatorios
+    en la tabla y un null responde 422.
+    """
 
     codigo_barras: str | None = Field(default=None, min_length=1, max_length=30)
-    nombre: str | None = Field(default=None, min_length=1, max_length=120)
-    id_categoria: int | None = None
-    costo_unitario: Decimal | None = Field(default=None, **Dinero)
-    unidad_medida: str | None = Field(default=None, min_length=1, max_length=20)
-    tarifa_iva: Decimal | None = Field(default=None, **Tarifa)
-    stock_minimo: Decimal | None = Field(default=None, **Cantidad)
-    es_perecible: bool | None = None
+    nombre: str = Field(default=None, min_length=1, max_length=120)
+    id_categoria: int = None
+    costo_unitario: Decimal = Field(default=None, **Dinero)
+    unidad_medida: str = Field(default=None, min_length=1, max_length=20)
+    tarifa_iva: Decimal = Field(default=None, **Tarifa)
+    stock_minimo: Decimal = Field(default=None, **Cantidad)
+    es_perecible: bool = None
 
 
 class PrecioEntrada(Entrada):

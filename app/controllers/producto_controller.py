@@ -6,7 +6,12 @@ from sqlalchemy.orm import Session
 from app.database import obtener_sesion
 from app.dependencias import SoloAdministrador, UsuarioActual
 from app.schemas.error_schema import errores
-from app.schemas.producto_schema import PrecioEntrada, ProductoCambios, ProductoEntrada, ProductoRespuesta
+from app.schemas.producto_schema import (
+    PrecioEntrada,
+    ProductoCambios,
+    ProductoEntrada,
+    ProductoRespuesta,
+)
 from app.services import producto_service
 
 router = APIRouter(prefix="/api/productos", tags=["Configuración · Productos"])

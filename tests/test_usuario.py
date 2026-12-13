@@ -61,3 +61,11 @@ async def test_administrador_no_se_desactiva_a_si_mismo(cliente, admin):
 
 async def test_usuario_inexistente(cliente, admin):
     assert (await cliente.get(f"{RUTA}/99", headers=admin)).status_code == 404
+
+
+@pytest.mark.parametrize("campo", ["nombre_completo", "correo", "rol", "contrasena"])
+async def test_editar_usuario_con_null_responde_422(cliente, admin, campo):
+    id_usuario = (await cliente.post(RUTA, headers=admin, json=datos_cajero())).json()["id"]
+    respuesta = await cliente.patch(f"{RUTA}/{id_usuario}", headers=admin, json={campo: None})
+    assert respuesta.status_code == 422
+    assert respuesta.json()["detail"] == f"{campo}: No puede ser nulo"

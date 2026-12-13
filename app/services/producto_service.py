@@ -4,6 +4,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import transaccion
+from app.models.categoria import Categoria
 from app.models.producto import Producto
 from app.models.usuario import Usuario
 from app.repositories import categoria_repository, producto_repository
@@ -21,9 +22,11 @@ def _duplicado(error: IntegrityError) -> Conflicto:
     raise error
 
 
-def _validar_categoria(sesion: Session, id_categoria: int) -> None:
-    if categoria_repository.buscar_por_id(sesion, id_categoria) is None:
+def _validar_categoria(sesion: Session, id_categoria: int) -> Categoria:
+    categoria = categoria_repository.buscar_por_id(sesion, id_categoria)
+    if categoria is None:
         raise NoEncontrado("La categoría no existe.")
+    return categoria
 
 
 def obtener(sesion: Session, id_producto: int) -> Producto:
@@ -45,11 +48,16 @@ def buscar(sesion: Session, texto: str | None, id_categoria: int | None, solo_ac
 
 
 def registrar(sesion: Session, datos: ProductoEntrada) -> Producto:
-    """RF-CF-03: el stock inicia en cero; lo aumenta Inventario al confirmar una recepción."""
+    """RF-CF-03: el stock inicia en cero; lo aumenta Inventario al confirmar una recepción.
+
+    RF-CF-05: si no se indica la tarifa, el producto hereda el IVA de su categoría.
+    """
     try:
         with transaccion(sesion):
-            _validar_categoria(sesion, datos.id_categoria)
+            categoria = _validar_categoria(sesion, datos.id_categoria)
             producto = Producto(**datos.model_dump())
+            if datos.tarifa_iva is None:
+                producto.tarifa_iva = categoria.tarifa_iva
             producto_repository.guardar(sesion, producto)
     except IntegrityError as error:
         raise _duplicado(error) from error
@@ -63,7 +71,9 @@ def editar(sesion: Session, id_producto: int, datos: ProductoCambios) -> Product
             producto = obtener(sesion, id_producto)
             cambios = datos.model_dump(exclude_unset=True)
             if "id_categoria" in cambios:
-                _validar_categoria(sesion, cambios["id_categoria"])
+                categoria = _validar_categoria(sesion, cambios["id_categoria"])
+                # Al cambiar de categoría hereda su IVA, salvo que se indique otra tarifa
+                cambios.setdefault("tarifa_iva", categoria.tarifa_iva)
             for campo, valor in cambios.items():
                 setattr(producto, campo, valor)
             sesion.flush()

@@ -72,3 +72,18 @@ async def test_buscar_por_nombre_y_codigo_de_barras(cliente, cajero, producto):
     por_codigo = await cliente.get(f"{RUTA}/codigo-barras/7861234567890", headers=cajero)
     assert por_codigo.json()["nombre"] == "Leche"
     assert (await cliente.get(f"{RUTA}/codigo-barras/000", headers=cajero)).status_code == 404
+
+
+@pytest.mark.parametrize("campo", ["nombre", "id_categoria", "costo_unitario", "unidad_medida",
+                                   "tarifa_iva", "stock_minimo", "es_perecible"])
+async def test_editar_con_null_responde_422(cliente, admin, producto, campo):
+    url = f"{RUTA}/{producto['id']}"
+    respuesta = await cliente.patch(url, headers=admin, json={campo: None})
+    assert respuesta.status_code == 422
+    assert respuesta.json()["detail"] == f"{campo}: No puede ser nulo"
+    assert (await cliente.get(url, headers=admin)).json() == producto
+
+
+async def test_editar_permite_quitar_el_codigo_de_barras(cliente, admin, producto):
+    respuesta = await cliente.patch(f"{RUTA}/{producto['id']}", headers=admin, json={"codigo_barras": None})
+    assert respuesta.status_code == 200 and respuesta.json()["codigo_barras"] is None

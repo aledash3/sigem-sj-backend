@@ -5,24 +5,26 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.controllers import (
+    caja_controller,
     categoria_controller,
     comprobante_controller,
     parametro_controller,
     producto_controller,
     promocion_controller,
+    reporte_controller,
     sesion_controller,
     usuario_controller,
     venta_controller,
 )
-from app.database import Base, obtener_motor
-from app.models import comprobante_sri, promocion, venta  # noqa: F401  (tablas antes de create_all)
+from app.database import obtener_motor
+from app.esquema import preparar_base_datos
 from app.services.errores import ErrorNegocio
 
 
 @asynccontextmanager
 async def ciclo_de_vida(app: FastAPI):
     motor = obtener_motor()
-    Base.metadata.create_all(motor)
+    preparar_base_datos(motor)
     try:
         yield
     finally:
@@ -41,6 +43,8 @@ for controlador in (
     categoria_controller,
     producto_controller,
     parametro_controller,
+    caja_controller,
+    reporte_controller,
     venta_controller,
     promocion_controller,
     comprobante_controller,
@@ -56,7 +60,7 @@ async def error_de_negocio(request: Request, error: ErrorNegocio):
 @app.exception_handler(RequestValidationError)
 async def datos_invalidos(request: Request, error: RequestValidationError):
     fallo = error.errors()[0]
-    campo = fallo["loc"][-1] if fallo["loc"] else "body"
+    campo = fallo["loc"][-1]
     mensajes = {
         "missing": "Campo obligatorio",
         "string_too_short": "El texto no puede estar vacío",
@@ -69,9 +73,14 @@ async def datos_invalidos(request: Request, error: RequestValidationError):
         "decimal_max_places": "Demasiados decimales",
         "too_short": "Debe incluir al menos un elemento",
     }
-    if fallo["type"] == "value_error":  # validaciones entre campos (model_validator)
-        return JSONResponse(status_code=422, content={"detail": fallo["msg"].removeprefix("Value error, ")})
-    mensaje = mensajes.get(fallo["type"], "Valor inválido")
+    regla_propia = fallo.get("ctx", {}).get("error")
+    if isinstance(regla_propia, ValueError):
+        # Reglas propias (por ejemplo, el catálogo de parámetros): su mensaje ya nombra el campo
+        return JSONResponse(status_code=422, content={"detail": str(regla_propia)})
+    if fallo["type"] != "missing" and fallo.get("input", "") is None:
+        mensaje = "No puede ser nulo"
+    else:
+        mensaje = mensajes.get(fallo["type"], "Valor inválido")
     return JSONResponse(status_code=422, content={"detail": f"{campo}: {mensaje}"})
 
 
