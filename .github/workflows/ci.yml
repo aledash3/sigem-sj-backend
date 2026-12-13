@@ -50,6 +50,7 @@ jobs:
     env:
       POSTGRES_DB: pruebas
       POSTGRES_USER: pruebas
+      POSTGRES_PASSWORD: pruebas
       POSTGRES_HOST: localhost
       PRUEBAS_POSTGRESQL_URL: postgresql+psycopg://pruebas:pruebas@localhost:5432/pruebas
     steps:
