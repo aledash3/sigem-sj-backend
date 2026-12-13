@@ -1,10 +1,10 @@
-name: Integración y entrega continuas
+name: Integración continua
 
 on:
   pull_request:
-    branches: [desarrollo, main, feat/proveedores]
+    branches: [desarrollo, main]
   push:
-    branches: [desarrollo, main, feat/clientes]
+    branches: [desarrollo, main]
 
 permissions:
   contents: read
@@ -55,7 +55,6 @@ jobs:
           uv run --locked python -m pytest -q --cov=app.services --cov-report=term-missing --cov-fail-under=70
 
   construccion:
-    needs: [calidad, pruebas]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -87,14 +86,3 @@ jobs:
           docker exec db createdb -U pruebas exclusiva
           docker exec -e "PRUEBAS_POSTGRESQL_URL=postgresql+psycopg://pruebas:$POSTGRES_PASSWORD@db/exclusiva" \
             api python -m pytest -p no:cacheprovider -q tests/test_cliente_concurrencia.py tests/test_venta_concurrencia.py
-      - name: Empaquetar la imagen validada
-        if: github.event_name == 'push'
-        run: docker save sigem-sj-backend:ci | gzip > backend.tar.gz
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name == 'push'
-        with:
-          name: backend-${{ github.sha }}
-          path: backend.tar.gz
-          compression-level: 0
-          retention-days: 3
-          if-no-files-found: error
