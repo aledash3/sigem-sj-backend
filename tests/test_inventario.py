@@ -7,11 +7,14 @@ import pytest
 from reportlab.graphics.barcode.code128 import Code128
 from reportlab.graphics.shapes import Drawing
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.inventario import MovimientoInventario
 from app.models.producto import Producto
+from app.models.proveedor import CompraProveedor
 from app.models.usuario import Usuario
+from app.schemas.inventario_schema import CodigoBarrasEntrada, EtiquetaEntrada
 from app.services import etiqueta_service, inventario_service
 from app.services.errores import Conflicto, ErrorNegocio, NoEncontrado
 
@@ -1147,3 +1150,210 @@ async def test_kardex_filtros_y_rango_invalido(cliente, admin, producto):
             params={"id_producto": producto["id"], "tipo": "SALIDA"},
         )
     ).json() == []
+
+
+async def test_ramas_de_error_y_datos_inconsistentes(
+    cliente, admin, motor, producto, monkeypatch
+):
+    """Cubre las guardas que solo aparecen ante carreras o datos corruptos."""
+    ruta = f"{RUTA}/recepciones"
+    proveedor = await crear_proveedor(cliente, admin)
+
+    compra_carrera = await crear_compra(
+        cliente, admin, proveedor["id"], producto, "1", "F-CARRERA"
+    )
+
+    def falla_integridad(*args, **kwargs):
+        raise IntegrityError("INSERT", {}, Exception("carrera"))
+
+    with monkeypatch.context() as contexto:
+        contexto.setattr(
+            inventario_service, "_ingresar_linea", falla_integridad
+        )
+        carrera = await cliente.post(
+            ruta,
+            headers=admin,
+            json={
+                "id_compra": compra_carrera["id"],
+                "caducidades": [caducidad(producto, 10)],
+            },
+        )
+        assert carrera.status_code == 409
+
+    pedido = await crear_pedido(cliente, admin, proveedor["id"], producto, "1")
+    compra = await crear_compra(
+        cliente,
+        admin,
+        proveedor["id"],
+        producto,
+        "1",
+        "F-INCONSISTENTE",
+        id_pedido=pedido["id"],
+    )
+    assert (
+        await cliente.post(
+            ruta,
+            headers=admin,
+            json={
+                "id_pedido": pedido["id"],
+                "caducidades": [caducidad(producto, 10)],
+            },
+        )
+    ).status_code == 201
+    with Session(motor) as sesion, sesion.begin():
+        registro = sesion.get(CompraProveedor, compra["id"])
+        registro.estado_recepcion = "PENDIENTE"
+    assert (
+        await cliente.post(
+            ruta,
+            headers=admin,
+            json={
+                "id_compra": compra["id"],
+                "caducidades": [caducidad(producto, 10)],
+            },
+        )
+    ).status_code == 409
+
+    with Session(motor) as sesion, sesion.begin(), pytest.raises(Conflicto):
+        inventario_service._marcar_recibido(sesion, "PEDIDO", 99999)
+
+    devolucion = await crear_producto(
+        cliente, admin, producto, "P-DEV", "Devolución", perecedero=False
+    )
+    assert (
+        await cliente.post(
+            f"{RUTA}/ajustes",
+            headers=admin,
+            json={
+                "id_producto": devolucion["id"],
+                "tipo": "ENTRADA",
+                "cantidad": "5",
+                "motivo": "Conteo físico",
+                "codigo_lote": "DEV",
+            },
+        )
+    ).status_code == 201
+    lote_dev = next(
+        lote
+        for lote in (
+            await cliente.get(
+                f"{RUTA}/lotes",
+                headers=admin,
+                params={"id_producto": devolucion["id"]},
+            )
+        ).json()
+        if lote["codigo_lote"] == "DEV"
+    )
+    with Session(motor) as sesion, sesion.begin():
+        producto_orm = sesion.get(Producto, devolucion["id"])
+        falso = SimpleNamespace(
+            detalle_lotes=[
+                {"id_lote": 99999, "cantidad": "1"},
+                {"id_lote": lote_dev["id"], "cantidad": "1"},
+            ]
+        )
+        devueltos = inventario_service._devolver_a_lotes(
+            sesion, producto_orm, Decimal(1), falso
+        )
+        assert len(devueltos) == 1
+        vacio = SimpleNamespace(detalle_lotes=[])
+        generico = inventario_service._devolver_a_lotes(
+            sesion, producto_orm, Decimal(1), vacio
+        )
+        assert generico[0][1] == Decimal(1)
+
+    maximo = await crear_producto(
+        cliente, admin, producto, "P-LOTE-MAX", "Máximo", perecedero=False
+    )
+    assert (
+        await cliente.post(
+            f"{RUTA}/ajustes",
+            headers=admin,
+            json={
+                "id_producto": maximo["id"],
+                "tipo": "ENTRADA",
+                "cantidad": "999999999.999",
+                "motivo": "Conteo físico",
+                "codigo_lote": "MAX",
+            },
+        )
+    ).status_code == 201
+    lote_max = next(
+        lote
+        for lote in (
+            await cliente.get(
+                f"{RUTA}/lotes",
+                headers=admin,
+                params={"id_producto": maximo["id"]},
+            )
+        ).json()
+        if lote["codigo_lote"] == "MAX"
+    )
+    with Session(motor) as sesion, sesion.begin():
+        usuario = sesion.scalar(
+            select(Usuario).where(Usuario.correo == "admin@example.org")
+        )
+        inventario_service.consumir(
+            sesion, maximo["id"], Decimal("999999999.999"), usuario
+        )
+    with Session(motor) as sesion, sesion.begin():
+        usuario = sesion.scalar(
+            select(Usuario).where(Usuario.correo == "admin@example.org")
+        )
+        with pytest.raises(ErrorNegocio):
+            inventario_service.reintegrar(
+                sesion,
+                maximo["id"],
+                Decimal(1),
+                usuario,
+                id_lote=lote_max["id"],
+            )
+
+    with monkeypatch.context() as contexto:
+        contexto.setattr(
+            inventario_service.lote_repository, "guardar", falla_integridad
+        )
+        repetido = await cliente.post(
+            f"{RUTA}/ajustes",
+            headers=admin,
+            json={
+                "id_producto": devolucion["id"],
+                "tipo": "ENTRADA",
+                "cantidad": "1",
+                "motivo": "Conteo físico",
+                "codigo_lote": "NUEVO",
+            },
+        )
+        assert repetido.status_code == 409
+
+    con_codigo = await crear_producto(
+        cliente, admin, producto, "P-COD-ERROR", "Código", perecedero=False
+    )
+
+    def falla_flush(*args, **kwargs):
+        raise IntegrityError("INSERT", {}, Exception("carrera código"))
+
+    with Session(motor) as sesion:
+        usuario = sesion.scalar(
+            select(Usuario).where(Usuario.correo == "admin@example.org")
+        )
+        monkeypatch.setattr(sesion, "flush", falla_flush)
+        with pytest.raises(Conflicto):
+            inventario_service.asignar_codigo_barras(
+                sesion, con_codigo["id"], CodigoBarrasEntrada(), usuario
+            )
+
+    con_etiqueta = await crear_producto(
+        cliente, admin, producto, "P-ETIQUETA-ERROR", "Etiqueta", perecedero=False
+    )
+    with Session(motor) as sesion:
+        usuario = sesion.scalar(
+            select(Usuario).where(Usuario.correo == "admin@example.org")
+        )
+        monkeypatch.setattr(sesion, "flush", falla_flush)
+        with pytest.raises(Conflicto):
+            inventario_service.etiquetas(
+                sesion,
+                EtiquetaEntrada(id_productos=[con_etiqueta["id"]]),
+                usuario,
+            )

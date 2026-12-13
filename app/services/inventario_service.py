@@ -1,5 +1,5 @@
 from datetime import date, datetime, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.exc import IntegrityError
@@ -180,9 +180,11 @@ def _recepcion_de_compra(
         pedido = pedido_repository.buscar_por_id(
             sesion, compra.id_pedido, bloquear=True
         )
-        if pedido is not None and pedido.estado == "CANCELADO":
+        if pedido is None:
+            raise NoEncontrado("El pedido asociado a la factura no existe.")
+        if pedido.estado == "CANCELADO":
             raise Conflicto("El pedido de esta factura está cancelado.")
-        if pedido is not None and pedido.estado_recepcion == "RECIBIDA":
+        if pedido.estado_recepcion == "RECIBIDA":
             raise Conflicto("El pedido de esta factura ya fue recibido.")
     return (
         "COMPRA",
@@ -265,6 +267,8 @@ def _ingresar_linea(
 def _marcar_recibido(sesion: Session, origen: str, id_documento: int) -> None:
     if origen == "COMPRA":
         compra = compra_repository.buscar_por_id(sesion, id_documento, bloquear=True)
+        if compra is None:
+            raise Conflicto("La factura de compra ya no existe.")
         compra.estado_recepcion = "RECIBIDA"
         if compra.id_pedido is None:
             return
@@ -277,7 +281,9 @@ def _marcar_recibido(sesion: Session, origen: str, id_documento: int) -> None:
             sesion, id_documento, bloquear=True
         )
         id_pedido = id_documento
-    if pedido is None or pedido.estado == "CANCELADO":
+    if pedido is None:
+        raise Conflicto("El pedido ya no existe y no se puede confirmar la recepción.")
+    if pedido.estado == "CANCELADO":
         raise Conflicto("No se puede recibir un pedido cancelado o inexistente.")
     pedido.estado = "RECIBIDO"
     pedido.estado_recepcion = "RECIBIDA"
@@ -335,7 +341,12 @@ def _lote_generico(
             fecha_ingreso=_hoy_ecuador(),
             fecha_caducidad=None,
         )
-        lote_repository.guardar(sesion, lote)
+        try:
+            lote_repository.guardar(sesion, lote)
+        except IntegrityError as error:
+            raise Conflicto(
+                "No se pudo crear el lote de reintegro por una colisión."
+            ) from error
     else:
         if (
             lote.cantidad_inicial + cantidad > LIMITE_CANTIDAD
@@ -356,15 +367,38 @@ def _devolver_a_lotes(
     """Devuelve a cada lote original lo que salió de él, conservando su caducidad."""
     restante = cantidad
     devueltos: list[tuple[LoteCaducidad, Decimal]] = []
-    for item in movimiento.detalle_lotes or []:
+    detalle = movimiento.detalle_lotes
+    if not isinstance(detalle, list):
+        detalle = []
+    for item in detalle:
         if restante <= 0:
             break
-        lote = lote_repository.buscar_por_id(
-            sesion, int(item["id_lote"]), bloquear=True
-        )
+        if not isinstance(item, dict):
+            continue
+        try:
+            id_lote_original = item["id_lote"]
+            cantidad_origen = Decimal(str(item["cantidad"]))
+        except (KeyError, TypeError, ValueError, InvalidOperation, OverflowError):
+            continue
+        if isinstance(id_lote_original, bool):
+            continue
+        try:
+            id_lote = int(id_lote_original)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if str(id_lote_original).strip() != str(id_lote):
+            continue
+        if id_lote <= 0 or not cantidad_origen.is_finite() or cantidad_origen <= 0:
+            continue
+        lote = lote_repository.buscar_por_id(sesion, id_lote, bloquear=True)
         if lote is None or lote.id_producto != producto.id:
             continue
-        devolver = min(Decimal(str(item["cantidad"])), restante)
+        devolver = min(cantidad_origen, restante)
+        if (
+            lote.cantidad_inicial + devolver > LIMITE_CANTIDAD
+            or lote.cantidad_disponible + devolver > LIMITE_CANTIDAD
+        ):
+            raise ErrorNegocio("El lote original supera el máximo permitido.")
         lote.cantidad_inicial += devolver
         lote.cantidad_disponible += devolver
         restante -= devolver
