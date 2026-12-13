@@ -326,7 +326,7 @@ El equipo utilizó herramientas de IA generativa para desarrollar, revisar y pro
 | David Cruz | Inicialización del repositorio, implementación de Caja y Reportes, gestión de dependencias con uv, integración continua, pruebas y documentación. | Ruff, Pytest, PostgreSQL, Docker y GitHub Actions. |
 | Antony Cajamarca | Implementación de Ventas (cálculo de IVA y vuelto, cobro idempotente, promociones, anulación, factura SRI simulada), integración con Caja y Reportes, correcciones de la revisión del PR #14 (idempotencia, identificación del comprador, secuencial de facturas y reversión en caja), pruebas y documentación. | Ruff, Pytest, PostgreSQL, Docker, Swagger y GitHub Actions. |
 | Patricio Proaño | Correcciones solicitadas en la revisión del PR #8 sobre herencia del IVA, campos nulos, tipos y rangos de parámetros, validación de `JWT_SECRETO`, inmutabilidad de la bitácora y estilo del código. | Ruff, Pytest, PostgreSQL y GitHub Actions. |
-| alanmartin-dev | Análisis de revisiones y apoyo puntual con propuestas de cambios y pruebas. El integrante definió y distribuyó buena parte de la lógica, y revisó y corrigió varias propuestas de código generadas por la IA. | Ruff, Pytest y GitHub Actions. |
+| Alan España | Análisis de revisiones y apoyo puntual con propuestas de cambios y pruebas. El integrante definió y distribuyó buena parte de la lógica, y revisó y corrigió varias propuestas de código generadas por la IA. | Ruff, Pytest y GitHub Actions. |
 | Hugo Saldarriaga | Clientes, fiados, abonos, integración con Ventas y Caja, pruebas e integración continua. | Ruff, Pytest, PostgreSQL, Docker y validación de OpenAPI. |
 
 ### Responsabilidad académica
