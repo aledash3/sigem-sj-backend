@@ -16,7 +16,7 @@ from tests.conftest import CONTRASENA, autorizacion, iniciar_sesion
 URL = os.getenv("PRUEBAS_POSTGRESQL_URL")
 pytestmark = [
     pytest.mark.anyio,
-    pytest.mark.skipif(not URL, reason="Requiere PostgreSQL exclusivo"),
+    pytest.mark.skipif(not URL, reason="Requiere PRUEBAS_POSTGRESQL_URL"),
 ]
 
 

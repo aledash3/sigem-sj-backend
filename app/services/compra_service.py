@@ -76,15 +76,31 @@ def registrar(
         with transaccion(sesion):
             proveedor_service.obtener_activo(sesion, datos.id_proveedor)
             if datos.id_pedido is not None:
-                pedido = pedido_repository.buscar_por_id(sesion, datos.id_pedido)
+                pedido = pedido_repository.buscar_por_id(
+                    sesion, datos.id_pedido, bloquear=True
+                )
                 if pedido is None:
                     raise NoEncontrado("El pedido no existe.")
                 if pedido.id_proveedor != datos.id_proveedor:
                     raise Conflicto("El pedido pertenece a otro proveedor.")
                 if pedido.estado == "CANCELADO":
                     raise Conflicto("No se puede facturar un pedido cancelado.")
-                if pedido.estado == "RECIBIDO":
+                if pedido.estado == "RECIBIDO" or pedido.estado_recepcion == "RECIBIDA":
                     raise Conflicto("El pedido ya fue recibido; no admite otra factura.")
+                if compra_repository.listar_por_pedido(sesion, pedido.id):
+                    raise Conflicto("El pedido ya tiene una factura asociada.")
+                cantidades_pedido = {
+                    detalle.id_producto: Decimal(detalle.cantidad)
+                    for detalle in pedido.detalles
+                }
+                cantidades_compra = {
+                    detalle.id_producto: Decimal(detalle.cantidad)
+                    for detalle in datos.detalles
+                }
+                if cantidades_compra != cantidades_pedido:
+                    raise Conflicto(
+                        "Los productos y cantidades de la factura deben coincidir con el pedido."
+                    )
             productos_por_id = _productos(sesion, datos.detalles)
 
             detalles = []

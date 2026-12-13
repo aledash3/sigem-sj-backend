@@ -45,6 +45,8 @@ class PedidoProveedor(Base):
     id_usuario: Mapped[int] = mapped_column(ForeignKey("usuario.id"))
     fecha: Mapped[date] = mapped_column(Date, default=date.today)
     estado: Mapped[str] = mapped_column(String(10), default="PENDIENTE")
+    # Inventario marca la recepción física; el estado comercial lo administra Proveedores.
+    estado_recepcion: Mapped[str] = mapped_column(String(10), default="PENDIENTE")
 
     proveedor: Mapped[Proveedor] = relationship(lazy="joined")
     detalles: Mapped[list["DetallePedidoProveedor"]] = relationship(
@@ -58,6 +60,10 @@ class PedidoProveedor(Base):
         CheckConstraint(
             "estado IN ('PENDIENTE', 'RECIBIDO', 'CANCELADO')",
             name="ck_pedido_estado",
+        ),
+        CheckConstraint(
+            "estado_recepcion IN ('PENDIENTE', 'RECIBIDA')",
+            name="ck_pedido_recepcion",
         ),
     )
 

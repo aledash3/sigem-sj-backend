@@ -2,7 +2,7 @@
 
 API REST del Grupo 01 para la tarea T02_03 de Ingeniería de Software.
 
-**Estado actual.** Configuración (RF-CF-01 a 07) gestiona sesiones, usuarios, catálogo, precios, IVA, parámetros y auditoría. Caja (RF-CAJ-01 a 10) gestiona turnos, movimientos, arqueo y cierre. [Proveedores](#módulo-de-proveedores) (RF-PROV-01 a 06) administra catálogo, pedidos, compras y pagos. [Reportes](#módulo-de-reportes) (RF-REP-01 a 09) consulta y exporta los datos disponibles.
+**Estado actual.** Configuración (RF-CF-01 a 07) gestiona sesiones, usuarios, catálogo, precios, IVA, parámetros y auditoría. Caja (RF-CAJ-01 a 10) gestiona turnos, movimientos, arqueo y cierre. [Proveedores](#módulo-de-proveedores) (RF-PROV-01 a 06) administra catálogo, pedidos, compras y pagos. [Inventario](#módulo-de-inventario) (RF-INV-01 a 08) recibe mercancía, controla lotes, ajustes, kardex y etiquetas. [Reportes](#módulo-de-reportes) (RF-REP-01 a 09) consulta y exporta los datos disponibles.
 
 [Requisitos de los módulos](docs/requisitos.md) · [Diseño por capas](docs/diseno.md) · [Pruebas](#dependencias-y-pruebas) · [Cómo colaborar](#cómo-colaborar)
 
@@ -160,6 +160,48 @@ Validación de entrada: los identificadores de ruta deben ser mayores que cero, 
 
 La [prueba del issue #2](tests/test_proveedor.py) cubre alta y edición con RUC duplicado, correo de hasta 120 caracteres, pedidos de tres productos, cancelación, IVA calculado al 15 %, rechazo de un IVA incoherente, pago único y permisos por rol.
 
+## Módulo de Inventario
+
+Administrador y bodeguero reciben mercancía, ajustan existencias y generan etiquetas; cualquier sesión consulta lotes, kardex y alertas. En Swagger, autorizar la sesión y abrir el grupo **Inventario**.
+
+| Método y ruta | Rol | Requisito |
+| --- | --- | --- |
+| GET `/api/inventario/lotes` | Cualquier sesión | RF-INV-02: cantidad, costo, caducidad y documento de origen |
+| GET `/api/inventario/kardex` | Cualquier sesión | RF-INV-05: filtros por producto, fechas y tipo |
+| GET `/api/inventario/alertas` | Cualquier sesión | RF-INV-06 y 07: stock mínimo y lotes dentro del umbral configurado |
+| POST `/api/inventario/recepciones` | Administrador, bodeguero | RF-INV-01: confirma una compra o un pedido y recién ahí aumenta el stock |
+| POST `/api/inventario/ajustes` | Administrador | RF-INV-04: entrada o salida con motivo obligatorio |
+| PATCH `/api/inventario/productos/{id}/codigo-barras` | Administrador, bodeguero | RF-INV-08: asigna un código único o genera un EAN-13 interno |
+| POST `/api/inventario/etiquetas`, `/etiquetas/pdf` | Administrador, bodeguero | RF-INV-08: nombre, precio final con IVA y código de barras |
+
+### Recepciones y lotes
+
+Una recepción recibe **toda** una factura de compra o un pedido. Las cantidades y costos salen de sus líneas; la fecha de caducidad se envía por producto y es obligatoria cuando `es_perecible` es verdadero. Cada recepción crea un lote, aumenta `producto.stock_actual` y deja un movimiento `ENTRADA`. La operación es idempotente: repetirla devuelve `409` y no vuelve a sumar stock.
+
+```json
+{
+  "id_compra": 1,
+  "caducidades": [
+    {"id_producto": 1, "fecha_caducidad": "2027-01-31", "codigo_lote": "LOTE-001"}
+  ]
+}
+```
+
+La compra queda con `estado_recepcion = RECIBIDA`. Cada pedido admite una sola factura, y los productos y cantidades de ambas deben coincidir. Si la compra referencia un pedido, ambos pasan a `RECIBIDO` al confirmar la recepción. Un pedido cancelado, ya recibido o con una asociación de factura inconsistente no puede recibirse.
+
+### Consumo, ajustes y kardex
+
+- `inventario_service.consumir(sesion, id_producto, cantidad, actor, referencia)` es el contrato para Ventas (#4). Descuenta primero los lotes que vencen antes (FEFO), rechaza cualquier salida que deje stock negativo y **no** hace commit: se ejecuta dentro de la transacción de la venta.
+- `inventario_service.reintegrar(sesion, id_producto, cantidad, actor, referencia, id_lote=None, id_movimiento=None)` devuelve unidades al anular una venta. Localiza la salida por `id_movimiento` o por su `referencia` y restaura solo `cantidad_disponible` en los lotes originales, conservando `cantidad_inicial` y la caducidad. Solo si la salida no tiene desglose (datos anteriores) usa el lote genérico `REINTEGRO-{id}`. Tampoco hace commit.
+- Los ajustes del administrador también usan FEFO en las salidas, exigen `motivo` y quedan en la bitácora. El kardex guarda cantidad con signo (positiva en entradas, negativa en salidas), saldo resultante, usuario, motivo y referencia. Sus filas no se modifican ni se borran.
+- Las alertas comparan el stock contra `stock_minimo` y usan `dias_aviso_caducidad` de Configuración. Los lotes ya vencidos aparecen con días restantes negativos.
+
+`Producto.precio_venta` es el precio final con IVA incluido. Por eso la etiqueta lo imprime tal cual. El PDF dibuja un código de barras gráfico escaneable: EAN-13 cuando el código es válido y Code128 cuando el código externo no supera el dígito verificador. Los códigos internos generados son EAN-13 válidos con prefijo `200`; los códigos suministrados solo deben ser únicos y tener 13 dígitos.
+
+Validación de entrada: los identificadores deben ser mayores que cero, las cantidades mayores que cero y cada recepción o solicitud de etiquetas admite hasta 100 elementos. El reintegro no puede superar la cantidad de la salida original, incluso sumando devoluciones anteriores, y las cantidades nunca dejan stock ni lotes negativos ni exceden el máximo de las columnas numéricas.
+
+La [prueba del issue #3](tests/test_inventario.py) reproduce la aceptación: parte de 10 unidades, recibe 20, intenta consumir 31 sin alterar las 30 existentes ni crear una salida, y luego comprueba el orden FEFO, los ajustes, el reintegro multilote, la sincronización pedido/factura, las alertas y las etiquetas con código de barras.
+
 ## Probar el ejemplo de categorías
 
 | Método | Ruta | Resultado |
@@ -252,7 +294,7 @@ El [flujo de GitHub Actions](.github/workflows/ci.yml) se ejecuta en cada PR hac
 | --- | --- |
 | `calidad` | Ruff analiza el código de `app/` y `tests/`. |
 | `pruebas` | Pytest ejecuta las pruebas y exige al menos un 70 % de cobertura en `app.services`. |
-| `construccion` | Docker construye el backend, inicia la API con PostgreSQL temporal, verifica la ruta de Clientes en OpenAPI y ejecuta las pruebas de concurrencia de Clientes y Ventas en una base exclusiva. |
+| `construccion` | Docker construye el backend, inicia la API con PostgreSQL temporal, verifica la ruta de Clientes en OpenAPI y ejecuta pruebas de concurrencia de Clientes, Ventas e Inventario en un esquema aislado. |
 
 Si falla un control, abre sus detalles en el PR, corrige el problema y sube el cambio a la misma rama. Los controles usan `--locked` para detectar si falta actualizar `uv.lock`.
 
@@ -276,6 +318,8 @@ El equipo utilizó herramientas de IA generativa para desarrollar, revisar y pro
 | David Cruz | OpenAI | Codex | Reportes | [#12](https://github.com/aledash3/sigem-sj-backend/pull/12) |
 | Patricio Proaño | Anthropic | Claude Code | Configuración | [#8](https://github.com/aledash3/sigem-sj-backend/pull/8) |
 | Antony Cajamarca | Anthropic | Claude | Ventas | [#14](https://github.com/aledash3/sigem-sj-backend/pull/14) |
+| Alan España | OpenAI | Codex | Proveedores | [#15](https://github.com/aledash3/sigem-sj-backend/pull/15) |
+| Alan España | OpenAI | Codex | Inventario | [#16](https://github.com/aledash3/sigem-sj-backend/pull/16) |
 | Hugo Saldarriaga | OpenAI | Codex | Clientes y fiados | [#17](https://github.com/aledash3/sigem-sj-backend/pull/17) |
 
 ### Alcance del uso de IA
@@ -285,6 +329,7 @@ El equipo utilizó herramientas de IA generativa para desarrollar, revisar y pro
 | David Cruz | Inicialización del repositorio, implementación de Caja y Reportes, gestión de dependencias con uv, integración continua, pruebas y documentación. | Ruff, Pytest, PostgreSQL, Docker y GitHub Actions. |
 | Antony Cajamarca | Implementación de Ventas (cálculo de IVA y vuelto, cobro idempotente, promociones, anulación, factura SRI simulada), integración con Caja y Reportes, correcciones de la revisión del PR #14 (idempotencia, identificación del comprador, secuencial de facturas y reversión en caja), pruebas y documentación. | Ruff, Pytest, PostgreSQL, Docker, Swagger y GitHub Actions. |
 | Patricio Proaño | Correcciones solicitadas en la revisión del PR #8 sobre herencia del IVA, campos nulos, tipos y rangos de parámetros, validación de `JWT_SECRETO`, inmutabilidad de la bitácora y estilo del código. | Ruff, Pytest, PostgreSQL y GitHub Actions. |
+| Alan España | Análisis de revisiones y apoyo puntual con propuestas de cambios y pruebas. El integrante definió y distribuyó buena parte de la lógica, y revisó y corrigió varias propuestas de código generadas por la IA. | Ruff, Pytest y GitHub Actions. |
 | Hugo Saldarriaga | Clientes, fiados, abonos, integración con Ventas y Caja, pruebas e integración continua. | Ruff, Pytest, PostgreSQL, Docker y validación de OpenAPI. |
 
 ### Responsabilidad académica

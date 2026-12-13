@@ -1,4 +1,5 @@
 import os
+from uuid import uuid4
 
 os.environ.setdefault("JWT_SECRETO", "secreto-solo-para-pruebas-con-32-caracteres-o-mas")
 
@@ -7,6 +8,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
+from sqlalchemy.schema import CreateSchema, DropSchema
 
 from app.database import obtener_sesion
 from app.esquema import preparar_base_datos
@@ -24,11 +26,28 @@ def anyio_backend():
 
 @pytest.fixture
 def motor():
-    # Cada prueba usa una base en memoria, independiente de PostgreSQL.
-    motor = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    preparar_base_datos(motor)
-    yield motor
-    motor.dispose()
+    url_postgresql_pruebas = os.getenv("TEST_DATABASE_URL")
+    if url_postgresql_pruebas:
+        # Cada caso usa un esquema aislado; nunca elimina tablas de toda la base.
+        esquema = "tests_" + uuid4().hex
+        motor = create_engine(
+            url_postgresql_pruebas,
+            connect_args={"options": f"-csearch_path={esquema}"},
+            pool_pre_ping=True,
+        )
+        with motor.begin() as conexion:
+            conexion.execute(CreateSchema(esquema))
+    else:
+        # Cada prueba local usa una base SQLite en memoria, independiente.
+        motor = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    try:
+        preparar_base_datos(motor)
+        yield motor
+    finally:
+        if url_postgresql_pruebas:
+            with motor.begin() as conexion:
+                conexion.execute(DropSchema(esquema, cascade=True))
+        motor.dispose()
 
 
 @pytest.fixture

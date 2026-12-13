@@ -508,6 +508,40 @@ async def test_compra_con_pedido_cancelado_o_ajeno(cliente, admin, producto):
     assert "recibido" in tardia.json()["detail"]
 
 
+async def test_pedido_acepta_una_factura_con_detalles_coincidentes(
+    cliente, admin, producto
+):
+    proveedor = await crear_proveedor(cliente, admin)
+    pedido = (
+        await cliente.post(
+            PEDIDOS,
+            headers=admin,
+            json={
+                "id_proveedor": proveedor["id"],
+                "detalles": [detalle(producto, "10", "0.80")],
+            },
+        )
+    ).json()
+    datos = {
+        "id_proveedor": proveedor["id"],
+        "id_pedido": pedido["id"],
+        "numero": "F-PEDIDO-1",
+        "detalles": [detalle(producto, "4", "0.80")],
+    }
+    incoherente = await cliente.post(COMPRAS, headers=admin, json=datos)
+    assert incoherente.status_code == 409
+    assert "coincidir" in incoherente.json()["detail"]
+
+    datos["detalles"] = [detalle(producto, "10", "0.80")]
+    primera = await cliente.post(COMPRAS, headers=admin, json=datos)
+    assert primera.status_code == 201, primera.text
+
+    datos["numero"] = "F-PEDIDO-2"
+    duplicada = await cliente.post(COMPRAS, headers=admin, json=datos)
+    assert duplicada.status_code == 409
+    assert "factura" in duplicada.json()["detail"]
+
+
 async def test_compra_permisos_y_pago_solo_administrador(
     cliente, admin, cajero, bodeguero, producto
 ):

@@ -27,16 +27,16 @@ RF-VEN-01 a RF-VEN-13. Responsable: Antony Cajamarca. Rama: `feat/ventas`, integ
 8. **Columnas de la SDD para Reportes (#7).** `venta.subtotal` (base sin IVA), `venta.valor_iva`, `detalle_venta.subtotal_linea` (base sin IVA de la línea) y `costo_unitario`. Las anuladas tienen `estado = 'ANULADA'`.
 9. **El costo no se expone.** `DetalleVenta.costo_unitario` se guarda para Reportes, pero ninguna respuesta de Ventas lo devuelve.
 
-## Qué reemplaza cada compañero en `venta_integraciones.py`
+## Integración de `venta_integraciones.py`
 
-| Función | Responsable | Versión provisional actual |
+| Función | Módulo | Integración |
 | --- | --- | --- |
-| `validar_turno`, `registrar_cobro_caja` | David (#5) | **Integrado** con `caja_service` |
-| `descontar_stock`, `restituir_stock` | Alan (#3) | Modifica `stock_actual` directamente, sin lotes ni kardex |
+| `validar_turno`, `registrar_cobro_caja` | Caja (#5) | Usa `caja_service` dentro de la transacción de venta |
+| `descontar_stock`, `restituir_stock` | Inventario (#3) | Usa `inventario_service.consumir` y `reintegrar`; aplica FEFO, conserva lotes y caducidades, y registra el kardex |
 | `registrar_fiado`, `revertir_fiado` | Hugo (#6) | Rechaza el fiado con 409 |
 | `datos_facturacion` | Hugo (#6) | 404: por ahora se envía `cliente_factura` en la venta |
 
-Al integrar, se mantiene la firma y se cambia solo el cuerpo. Las pruebas de `tests/test_venta.py` reemplazan estas funciones con `monkeypatch`, así que siguen sirviendo.
+Las operaciones de Inventario mantienen la firma y se ejecutan en la misma transacción de la venta. `tests/test_venta.py` incluye un flujo de recepción, venta FEFO y anulación que comprueba stock general, existencias y cantidades iniciales de los lotes, caducidades y movimientos del kardex.
 
 ## Parámetros que usa (de `/api/parametros`)
 
