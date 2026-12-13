@@ -6,7 +6,7 @@
 
 API REST para seguir la mercadería desde la compra al proveedor hasta la venta y el cierre de caja.
 
-[![Integración continua](https://img.shields.io/github/actions/workflow/status/aledash3/sigem-sj-backend/ci.yml?branch=desarrollo&label=CI&style=for-the-badge&logo=githubactions&logoColor=white&labelColor=19354C)](https://github.com/aledash3/sigem-sj-backend/actions/workflows/ci.yml)
+[![Integración continua de main](https://img.shields.io/github/actions/workflow/status/aledash3/sigem-sj-backend/ci.yml?branch=main&label=CI&style=for-the-badge&logo=githubactions&logoColor=white&labelColor=19354C)](https://github.com/aledash3/sigem-sj-backend/actions/workflows/ci.yml?query=branch%3Amain)
 [![Python 3.13](https://img.shields.io/badge/Python-3.13-356A96?style=for-the-badge&logo=python&logoColor=white&labelColor=19354C)](pyproject.toml)
 [![FastAPI](https://img.shields.io/badge/API-FastAPI-087F78?style=for-the-badge&logo=fastapi&logoColor=white&labelColor=19354C)](app/main.py)
 [![PostgreSQL](https://img.shields.io/badge/Datos-PostgreSQL-335E83?style=for-the-badge&logo=postgresql&logoColor=white&labelColor=19354C)](docker-compose.yml)
@@ -18,10 +18,10 @@ API REST para seguir la mercadería desde la compra al proveedor hasta la venta 
 
 ## Inicio rápido
 
-Necesitas Git y Docker con el complemento Compose. Para probar la versión integrada del Grupo 01, clona la rama `desarrollo`.
+Necesitas Git y Docker con el complemento Compose. Para probar la entrega del Grupo 01, clona la rama `main`.
 
 ```bash
-git clone --branch desarrollo https://github.com/aledash3/sigem-sj-backend.git
+git clone --branch main https://github.com/aledash3/sigem-sj-backend.git
 cd sigem-sj-backend
 ```
 
@@ -77,7 +77,7 @@ docker compose exec api ruff check app tests
 docker compose exec api python -m pytest -q --cov=app.services --cov-fail-under=70
 ```
 
-La [ejecución de referencia](https://github.com/aledash3/sigem-sj-backend/actions/runs/49153959634) registró **217 pruebas aprobadas** y **96,80 % de cobertura** en servicios. Los [casos de concurrencia](docs/pruebas.md#concurrencia-en-postgresql) requieren una conexión de prueba adicional.
+Tras integrar el [PR #20](https://github.com/aledash3/sigem-sj-backend/pull/20), el [CI de `main`](https://github.com/aledash3/sigem-sj-backend/actions/runs/49163029607) registró **222 pruebas aprobadas** y **96,81 % de cobertura** en servicios. Los [casos de concurrencia](docs/pruebas.md#concurrencia-en-postgresql) requieren una conexión de prueba adicional.
 
 ## Documentación
 
