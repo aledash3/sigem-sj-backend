@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -9,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.inventario import MovimientoInventario
+from app.models.producto import Producto
 from app.models.usuario import Usuario
 from app.services import etiqueta_service, inventario_service
 from app.services.errores import Conflicto, ErrorNegocio, NoEncontrado
@@ -316,6 +318,318 @@ async def test_recepcion_pedido_sincroniza_factura_sin_duplicar_stock(
     assert await stock(cliente, admin, producto["id"]) == 3
 
 
+async def test_recepcion_rechaza_documentos_productos_y_lotes_invalidos(
+    cliente, admin, producto
+):
+    ruta = f"{RUTA}/recepciones"
+    proveedor = await crear_proveedor(cliente, admin)
+    assert (
+        await cliente.post(ruta, headers=admin, json={"id_compra": 999})
+    ).status_code == 404
+    assert (
+        await cliente.post(ruta, headers=admin, json={"id_pedido": 999})
+    ).status_code == 404
+
+    cancelado = await crear_pedido(cliente, admin, proveedor["id"], producto, "1")
+    compra_cancelada = await crear_compra(
+        cliente,
+        admin,
+        proveedor["id"],
+        producto,
+        "1",
+        "F-CANCEL",
+        id_pedido=cancelado["id"],
+    )
+    await cliente.patch(
+        f"/api/pedidos/{cancelado['id']}/estado",
+        headers=admin,
+        json={"estado": "CANCELADO"},
+    )
+    respuesta = await cliente.post(
+        ruta,
+        headers=admin,
+        json={
+            "id_compra": compra_cancelada["id"],
+            "caducidades": [caducidad(producto, 10)],
+        },
+    )
+    assert respuesta.status_code == 409
+
+    enlazado = await crear_pedido(cliente, admin, proveedor["id"], producto, "2")
+    compra_enlazada = await crear_compra(
+        cliente,
+        admin,
+        proveedor["id"],
+        producto,
+        "2",
+        "F-ENLACE",
+        id_pedido=enlazado["id"],
+    )
+    recibida = await cliente.post(
+        ruta,
+        headers=admin,
+        json={
+            "id_compra": compra_enlazada["id"],
+            "caducidades": [caducidad(producto, 10)],
+        },
+    )
+    assert recibida.status_code == 201, recibida.text
+    consultado = await cliente.get(f"/api/pedidos/{enlazado['id']}", headers=admin)
+    assert consultado.json()["estado"] == "RECIBIDO"
+    assert consultado.json()["estado_recepcion"] == "RECIBIDA"
+
+    inactivo = await crear_producto(
+        cliente, admin, producto, "P-INACT-REC", "Inactivo", perecedero=False
+    )
+    compra_inactivo = await crear_compra(
+        cliente, admin, proveedor["id"], inactivo, "1", "F-INACT"
+    )
+    await cliente.patch(f"/api/productos/{inactivo['id']}/desactivar", headers=admin)
+    assert (
+        await cliente.post(
+            ruta, headers=admin, json={"id_compra": compra_inactivo["id"]}
+        )
+    ).status_code == 409
+
+    lleno = await crear_producto(
+        cliente, admin, producto, "P-LLENO", "Lleno", perecedero=False
+    )
+    assert (
+        await cliente.post(
+            f"{RUTA}/ajustes",
+            headers=admin,
+            json={
+                "id_producto": lleno["id"],
+                "tipo": "ENTRADA",
+                "cantidad": "999999999.999",
+                "motivo": "Conteo físico",
+            },
+        )
+    ).status_code == 201
+    compra_lleno = await crear_compra(
+        cliente, admin, proveedor["id"], lleno, "1", "F-LLENO"
+    )
+    assert (
+        await cliente.post(
+            ruta, headers=admin, json={"id_compra": compra_lleno["id"]}
+        )
+    ).status_code == 422
+
+    duplicado = await crear_producto(
+        cliente, admin, producto, "P-DUP-LOTE", "Duplicado", perecedero=False
+    )
+    primera = await crear_compra(
+        cliente, admin, proveedor["id"], duplicado, "1", "F-DUP-1"
+    )
+    assert (
+        await cliente.post(
+            ruta,
+            headers=admin,
+            json={
+                "id_compra": primera["id"],
+                "caducidades": [caducidad(duplicado, 10, "LOTE-REPE")],
+            },
+        )
+    ).status_code == 201
+    segunda = await crear_compra(
+        cliente, admin, proveedor["id"], duplicado, "1", "F-DUP-2"
+    )
+    repeat = await cliente.post(
+        ruta,
+        headers=admin,
+        json={
+            "id_compra": segunda["id"],
+            "caducidades": [caducidad(duplicado, 10, "LOTE-REPE")],
+        },
+    )
+    assert repeat.status_code == 409
+
+
+async def test_reintegro_generico_y_validaciones_internas(
+    cliente, admin, motor, producto
+):
+    ruta = f"{RUTA}/recepciones"
+    proveedor = await crear_proveedor(cliente, admin)
+    compra = await crear_compra(
+        cliente, admin, proveedor["id"], producto, "4", "F-GEN"
+    )
+    assert (
+        await cliente.post(
+            ruta,
+            headers=admin,
+            json={
+                "id_compra": compra["id"],
+                "caducidades": [caducidad(producto, 10, "GEN")],
+            },
+        )
+    ).status_code == 201
+    entrada = (await cliente.get(f"{RUTA}/kardex", headers=admin)).json()[0]
+
+    with Session(motor) as sesion, sesion.begin():
+        usuario = sesion.scalar(
+            select(Usuario).where(Usuario.correo == "admin@example.org")
+        )
+        with pytest.raises(ErrorNegocio):
+            inventario_service.consumir(
+                sesion, producto["id"], Decimal(0), usuario
+            )
+        with pytest.raises(ErrorNegocio):
+            inventario_service.reintegrar(
+                sesion, producto["id"], Decimal(0), usuario
+            )
+        with pytest.raises(NoEncontrado):
+            inventario_service.reintegrar(
+                sesion, producto["id"], Decimal(1), usuario, id_lote=99999
+            )
+        with pytest.raises(NoEncontrado):
+            inventario_service.reintegrar(
+                sesion,
+                producto["id"],
+                Decimal(1),
+                usuario,
+                id_movimiento=entrada["id"],
+            )
+        with pytest.raises(ErrorNegocio):
+            inventario_service.ajustar(
+                sesion, SimpleNamespace(cantidad=Decimal(0)), usuario
+            )
+
+    with Session(motor) as sesion, sesion.begin():
+        usuario = sesion.scalar(
+            select(Usuario).where(Usuario.correo == "admin@example.org")
+        )
+        inventario_service.reintegrar(
+            sesion, producto["id"], Decimal(1), usuario
+        )
+        inventario_service.reintegrar(
+            sesion, producto["id"], Decimal(1), usuario
+        )
+    lotes = (
+        await cliente.get(
+            f"{RUTA}/lotes",
+            headers=admin,
+            params={"id_producto": producto["id"]},
+        )
+    ).json()
+    generico = next(
+        lote for lote in lotes if lote["codigo_lote"] == f"REINTEGRO-{producto['id']}"
+    )
+    assert Decimal(generico["cantidad_disponible"]) == 2
+
+    assert (
+        await cliente.post(
+            f"{RUTA}/ajustes",
+            headers=admin,
+            json={
+                "id_producto": producto["id"],
+                "tipo": "ENTRADA",
+                "cantidad": "999999993.999",
+                "motivo": "Conteo físico",
+                "fecha_caducidad": caducidad(producto, 20)["fecha_caducidad"],
+            },
+        )
+    ).status_code == 201
+    with Session(motor) as sesion, sesion.begin():
+        usuario = sesion.scalar(
+            select(Usuario).where(Usuario.correo == "admin@example.org")
+        )
+        with pytest.raises(ErrorNegocio):
+            inventario_service.reintegrar(
+                sesion, producto["id"], Decimal(1), usuario
+            )
+
+    ajuste = {
+        "id_producto": (await crear_producto(
+            cliente, admin, producto, "P-DUP-AJ", "Ajuste", perecedero=False
+        ))["id"],
+        "tipo": "ENTRADA",
+        "cantidad": "1",
+        "motivo": "Conteo físico",
+        "codigo_lote": "REPE",
+    }
+    assert (await cliente.post(f"{RUTA}/ajustes", headers=admin, json=ajuste)).status_code == 201
+    assert (await cliente.post(f"{RUTA}/ajustes", headers=admin, json=ajuste)).status_code == 409
+
+    barcode_inactivo = await crear_producto(
+        cliente, admin, producto, "P-COD-INACT", "Código inactivo", perecedero=False
+    )
+    await cliente.patch(
+        f"/api/productos/{barcode_inactivo['id']}/desactivar", headers=admin
+    )
+    assert (
+        await cliente.patch(
+            f"{RUTA}/productos/{barcode_inactivo['id']}/codigo-barras",
+            headers=admin,
+            json={},
+        )
+    ).status_code == 409
+
+    primero = await crear_producto(
+        cliente, admin, producto, "P-COD-A", "Código A", perecedero=False
+    )
+    segundo = await crear_producto(
+        cliente, admin, producto, "P-COD-B", "Código B", perecedero=False
+    )
+    codigo_segundo = inventario_service._generar_ean13(segundo["id"])
+    assert (
+        await cliente.patch(
+            f"{RUTA}/productos/{primero['id']}/codigo-barras",
+            headers=admin,
+            json={"codigo": codigo_segundo},
+        )
+    ).status_code == 200
+    assert (
+        await cliente.post(
+            f"{RUTA}/etiquetas", headers=admin, json={"id_productos": [segundo["id"]]}
+        )
+    ).status_code == 409
+
+    fefo = await crear_producto(
+        cliente, admin, producto, "P-FEFO-3", "Fefo", perecedero=False
+    )
+    for numero, dias in enumerate((5, 10, 20), start=1):
+        compra_fefo = await crear_compra(
+            cliente, admin, proveedor["id"], fefo, "1", f"F-FEFO-{numero}"
+        )
+        assert (
+            await cliente.post(
+                ruta,
+                headers=admin,
+                json={
+                    "id_compra": compra_fefo["id"],
+                    "caducidades": [caducidad(fefo, dias, f"FEFO-{numero}")],
+                },
+            )
+        ).status_code == 201
+    with Session(motor) as sesion, sesion.begin():
+        usuario = sesion.scalar(
+            select(Usuario).where(Usuario.correo == "admin@example.org")
+        )
+        inventario_service.consumir(
+            sesion, fefo["id"], Decimal(2), usuario, "SAL-FEFO"
+        )
+        inventario_service.reintegrar(
+            sesion, fefo["id"], Decimal(1), usuario, "SAL-FEFO"
+        )
+        salida = inventario_service.consumir(
+            sesion, fefo["id"], Decimal(1), usuario, "SAL-ID"
+        )
+        inventario_service.reintegrar(
+            sesion, fefo["id"], Decimal(1), usuario, id_movimiento=salida.id
+        )
+
+    with Session(motor) as sesion, sesion.begin():
+        producto_orm = sesion.get(Producto, producto["id"])
+        with pytest.raises(ErrorNegocio):
+            inventario_service._lote_generico(
+                sesion, producto_orm, Decimal(1000000000)
+            )
+        with pytest.raises(ErrorNegocio):
+            inventario_service._lote_generico(
+                sesion, producto_orm, Decimal("999999999.998")
+            )
+
+
 async def test_rechaza_identificadores_y_cantidades_invalidas(
     cliente, admin, producto
 ):
@@ -394,6 +708,8 @@ async def test_codigo_barras_ean13_y_respaldo_code128():
     ean = inventario_service._generar_ean13(7)
     assert etiqueta_service._ean13_valido(ean) is True
     assert etiqueta_service._ean13_valido("1234567890123") is False
+    assert etiqueta_service._ean13_valido("123") is False
+    assert etiqueta_service._ean13_valido("abcdefghijklm") is False
     assert isinstance(etiqueta_service._codigo_barras(ean), Drawing)
     respaldo = etiqueta_service._codigo_barras("1234567890123")
     assert isinstance(respaldo, Code128)
