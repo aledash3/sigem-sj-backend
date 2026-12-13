@@ -395,6 +395,22 @@ async def test_rechaza_identificadores_y_cantidades_invalidas(
     ).status_code == 422
 
 
+async def test_limita_cantidades_y_totales(cliente, admin, producto):
+    ruta = f"{RUTA}/ajustes"
+    grande = {
+        "id_producto": producto["id"],
+        "tipo": "ENTRADA",
+        "cantidad": "999999999.999",
+        "motivo": "Conteo físico",
+        "fecha_caducidad": caducidad(producto, 10)["fecha_caducidad"],
+    }
+    assert (await cliente.post(ruta, headers=admin, json=grande)).status_code == 201
+    assert (
+        await cliente.post(ruta, headers=admin, json=grande | {"cantidad": "1"})
+    ).status_code == 422
+    assert await stock(cliente, admin, producto["id"]) == Decimal("999999999.999")
+
+
 async def test_codigo_barras_ean13_y_respaldo_code128():
     ean = inventario_service._generar_ean13(7)
     assert etiqueta_service._ean13_valido(ean) is True
@@ -503,6 +519,16 @@ async def test_aceptacion_fefo_sin_stock_negativo_y_reintegro(
     assert disponibles["PRONTO"]["fecha_caducidad"] == str(HOY + timedelta(days=5))
     assert disponibles["TARDE"]["fecha_caducidad"] == str(HOY + timedelta(days=30))
     assert f"REINTEGRO-{producto['id']}" not in disponibles
+
+    with Session(motor) as sesion, sesion.begin():
+        usuario = sesion.scalar(
+            select(Usuario).where(Usuario.correo == "admin@example.org")
+        )
+        with pytest.raises(ErrorNegocio):
+            inventario_service.reintegrar(
+                sesion, producto["id"], Decimal(1), usuario, "VENTA-1"
+            )
+    assert await stock(cliente, admin, producto["id"]) == 30
 
     kardex = (await cliente.get(f"{RUTA}/kardex", headers=admin)).json()
     assert kardex[0]["tipo"] == "REINTEGRO"

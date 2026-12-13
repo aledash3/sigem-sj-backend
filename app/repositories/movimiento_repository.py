@@ -1,7 +1,8 @@
 from datetime import UTC, date, datetime, time, timedelta
+from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models.inventario import MovimientoInventario
@@ -39,6 +40,20 @@ def salida_por_referencia(
         .order_by(MovimientoInventario.id.desc())
         .limit(1)
     )
+
+
+def total_reintegrado(
+    sesion: Session, id_producto: int, referencia: str
+) -> Decimal:
+    """Cantidad ya devuelta para una referencia; evita reintegros duplicados."""
+    total = sesion.scalar(
+        select(func.coalesce(func.sum(MovimientoInventario.cantidad), 0)).where(
+            MovimientoInventario.id_producto == id_producto,
+            MovimientoInventario.tipo == "REINTEGRO",
+            MovimientoInventario.referencia == referencia,
+        )
+    )
+    return Decimal(total or 0)
 
 
 def listar(

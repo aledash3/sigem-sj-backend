@@ -31,6 +31,7 @@ from app.services import bitacora_service, parametro_service
 from app.services.errores import Conflicto, ErrorNegocio, NoEncontrado
 
 ECUADOR = ZoneInfo("America/Guayaquil")
+LIMITE_CANTIDAD = Decimal("999999999.999")
 
 
 def _hoy_ecuador() -> date:
@@ -226,6 +227,8 @@ def _ingresar_linea(
     producto = _producto(sesion, id_producto)
     if not producto.activo:
         raise Conflicto(f"{producto.nombre}: el producto está inactivo.")
+    if producto.stock_actual + cantidad > LIMITE_CANTIDAD:
+        raise ErrorNegocio(f"{producto.nombre}: el stock supera el máximo permitido.")
     fecha_caducidad = caducidad.fecha_caducidad if caducidad else None
     _validar_caducidad(producto, fecha_caducidad)
     codigo = caducidad.codigo_lote if caducidad else None
@@ -318,6 +321,8 @@ def consumir(
 def _lote_generico(
     sesion: Session, producto: Producto, cantidad: Decimal
 ) -> LoteCaducidad:
+    if cantidad > LIMITE_CANTIDAD:
+        raise ErrorNegocio("La cantidad supera el máximo permitido.")
     codigo = f"REINTEGRO-{producto.id}"
     lote = lote_repository.buscar_por_codigo(sesion, producto.id, codigo)
     if lote is None:
@@ -332,6 +337,11 @@ def _lote_generico(
         )
         lote_repository.guardar(sesion, lote)
     else:
+        if (
+            lote.cantidad_inicial + cantidad > LIMITE_CANTIDAD
+            or lote.cantidad_disponible + cantidad > LIMITE_CANTIDAD
+        ):
+            raise ErrorNegocio("El lote genérico supera el máximo permitido.")
         lote.cantidad_inicial += cantidad
         lote.cantidad_disponible += cantidad
     return lote
@@ -377,10 +387,17 @@ def reintegrar(
     if cantidad <= 0:
         raise ErrorNegocio("La cantidad de reintegro debe ser mayor que cero.")
     producto = _producto(sesion, id_producto)
+    if producto.stock_actual + cantidad > LIMITE_CANTIDAD:
+        raise ErrorNegocio(f"{producto.nombre}: el stock supera el máximo permitido.")
     if id_lote is not None:
         lote = lote_repository.buscar_por_id(sesion, id_lote, bloquear=True)
         if lote is None or lote.id_producto != id_producto:
             raise NoEncontrado("El lote no existe para ese producto.")
+        if (
+            lote.cantidad_inicial + cantidad > LIMITE_CANTIDAD
+            or lote.cantidad_disponible + cantidad > LIMITE_CANTIDAD
+        ):
+            raise ErrorNegocio("El lote supera el máximo permitido.")
         lote.cantidad_inicial += cantidad
         lote.cantidad_disponible += cantidad
         devueltos = [(lote, cantidad)]
@@ -399,9 +416,18 @@ def reintegrar(
         ):
             raise NoEncontrado("El movimiento de salida no corresponde al producto.")
         if movimiento is not None:
-            if cantidad > abs(movimiento.cantidad):
+            if referencia is None:
+                referencia = movimiento.referencia
+            ya_devuelto = (
+                movimiento_repository.total_reintegrado(
+                    sesion, id_producto, referencia
+                )
+                if referencia is not None
+                else Decimal(0)
+            )
+            if ya_devuelto + cantidad > abs(movimiento.cantidad):
                 raise ErrorNegocio(
-                    "La cantidad de reintegro supera la salida original."
+                    "La cantidad de reintegro supera lo que queda de la salida original."
                 )
             devueltos = _devolver_a_lotes(sesion, producto, cantidad, movimiento)
         else:
@@ -433,6 +459,10 @@ def ajustar(sesion: Session, datos: AjusteEntrada, actor: Usuario) -> tuple[
                 raise Conflicto("No se puede ajustar un producto inactivo.")
             if datos.tipo == "ENTRADA":
                 _validar_caducidad(producto, datos.fecha_caducidad)
+                if producto.stock_actual + datos.cantidad > LIMITE_CANTIDAD:
+                    raise ErrorNegocio(
+                        f"{producto.nombre}: el stock supera el máximo permitido."
+                    )
                 if (
                     datos.codigo_lote is not None
                     and lote_repository.buscar_por_codigo(
