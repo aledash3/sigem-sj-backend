@@ -9,6 +9,10 @@ def listar(sesion: Session) -> list[Categoria]:
     return list(sesion.scalars(consulta))
 
 
+def buscar_por_id(sesion: Session, id_categoria: int) -> Categoria | None:
+    return sesion.get(Categoria, id_categoria)
+
+
 def guardar(sesion: Session, categoria: Categoria) -> None:
     sesion.add(categoria)
     sesion.flush()

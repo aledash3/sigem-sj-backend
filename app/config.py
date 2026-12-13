@@ -1,6 +1,10 @@
-from pydantic import SecretStr
+from functools import lru_cache
+
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
+
+LONGITUD_MINIMA_SECRETO = 32
 
 
 class Configuracion(BaseSettings):
@@ -12,6 +16,23 @@ class Configuracion(BaseSettings):
     postgres_host: str
     postgres_port: int = 5432
 
+    # Autenticación (RNF-10). JWT_SECRETO es obligatorio y no se publica.
+    jwt_secreto: SecretStr
+    jwt_minutos: int = 480
+    intentos_maximos: int = 5
+    minutos_bloqueo: int = 15
+
+    @field_validator("jwt_secreto")
+    @classmethod
+    def _secreto_robusto(cls, secreto: SecretStr) -> SecretStr:
+        """Un secreto vacío o corto permitiría falsificar sesiones; la API no arranca sin uno válido."""
+        if len(secreto.get_secret_value().strip()) < LONGITUD_MINIMA_SECRETO:
+            raise ValueError(
+                f"JWT_SECRETO debe tener al menos {LONGITUD_MINIMA_SECRETO} caracteres. Genere uno con: "
+                'python -c "import secrets; print(secrets.token_hex(32))"'
+            )
+        return secreto
+
     @property
     def url_base_datos(self) -> URL:
         return URL.create(
@@ -22,3 +43,8 @@ class Configuracion(BaseSettings):
             port=self.postgres_port,
             database=self.postgres_db,
         )
+
+
+@lru_cache
+def obtener_configuracion() -> Configuracion:
+    return Configuracion()
