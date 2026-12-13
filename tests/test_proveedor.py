@@ -120,6 +120,9 @@ async def test_rechaza_ids_fechas_y_numeros_invalidos(cliente, admin, producto):
     assert (
         await cliente.get(COMPRAS, headers=admin, params=rango)
     ).status_code == 422
+    assert (
+        await cliente.get(PROVEEDORES, headers=admin, params={"texto": "x" * 151})
+    ).status_code == 422
 
     proveedor = await crear_proveedor(cliente, admin)
     pedido = {

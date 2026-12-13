@@ -30,7 +30,11 @@ def buscar(
     _: UsuarioActual,
     texto: Annotated[
         str | None,
-        Query(description="Parte de la razón social o RUC exacto", examples=["Andina"]),
+        Query(
+            max_length=150,
+            description="Parte de la razón social o RUC exacto",
+            examples=["Andina"],
+        ),
     ] = None,
     activo: bool | None = None,
 ) -> list[ProveedorRespuesta]:
