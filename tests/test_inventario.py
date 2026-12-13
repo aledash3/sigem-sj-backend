@@ -812,6 +812,8 @@ async def test_aceptacion_fefo_sin_stock_negativo_y_reintegro(
         )
     ).json()
     disponibles = {lote["codigo_lote"]: lote for lote in lotes}
+    assert Decimal(disponibles["PRONTO"]["cantidad_inicial"]) == 10
+    assert Decimal(disponibles["TARDE"]["cantidad_inicial"]) == 20
     assert Decimal(disponibles["PRONTO"]["cantidad_disponible"]) == 10
     assert Decimal(disponibles["TARDE"]["cantidad_disponible"]) == 20
     assert disponibles["PRONTO"]["fecha_caducidad"] == str(HOY + timedelta(days=5))
@@ -839,15 +841,21 @@ async def test_aceptacion_fefo_sin_stock_negativo_y_reintegro(
         usuario = sesion.scalar(
             select(Usuario).where(Usuario.correo == "admin@example.org")
         )
+        inventario_service.consumir(
+            sesion, producto["id"], Decimal(12), usuario, "VENTA-2"
+        )
+    with Session(motor) as sesion, sesion.begin():
+        usuario = sesion.scalar(
+            select(Usuario).where(Usuario.correo == "admin@example.org")
+        )
         inventario_service.reintegrar(
             sesion,
             producto["id"],
             Decimal(1),
             usuario,
-            "ANULACION-2",
             id_lote=tardio["id"],
         )
-    assert await stock(cliente, admin, producto["id"]) == 31
+    assert await stock(cliente, admin, producto["id"]) == 19
 
     with Session(motor) as sesion, sesion.begin():
         usuario = sesion.scalar(
@@ -1300,14 +1308,24 @@ async def test_ramas_de_error_y_datos_inconsistentes(
         usuario = sesion.scalar(
             select(Usuario).where(Usuario.correo == "admin@example.org")
         )
-        with pytest.raises(ErrorNegocio):
-            inventario_service.reintegrar(
-                sesion,
-                maximo["id"],
-                Decimal(1),
-                usuario,
-                id_lote=lote_max["id"],
-            )
+        inventario_service.reintegrar(
+            sesion,
+            maximo["id"],
+            Decimal(1),
+            usuario,
+            id_lote=lote_max["id"],
+        )
+    lotes_maximos = (
+        await cliente.get(
+            f"{RUTA}/lotes",
+            headers=admin,
+            params={"id_producto": maximo["id"], "solo_disponibles": False},
+        )
+    ).json()
+    assert Decimal(lotes_maximos[0]["cantidad_inicial"]) == Decimal(
+        "999999999.999"
+    )
+    assert Decimal(lotes_maximos[0]["cantidad_disponible"]) == 1
 
     with monkeypatch.context() as contexto:
         contexto.setattr(

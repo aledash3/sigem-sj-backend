@@ -186,6 +186,12 @@ def _recepcion_de_compra(
             raise Conflicto("El pedido de esta factura está cancelado.")
         if pedido.estado_recepcion == "RECIBIDA":
             raise Conflicto("El pedido de esta factura ya fue recibido.")
+        compras_pedido = compra_repository.listar_por_pedido(sesion, pedido.id)
+        if len(compras_pedido) != 1 or compras_pedido[0].id != compra.id:
+            raise Conflicto(
+                "El pedido tiene facturas asociadas inconsistentes; no se puede recibir."
+            )
+        _validar_detalles_pedido_compra(pedido, compra)
     return (
         "COMPRA",
         compra.id,
@@ -206,6 +212,13 @@ def _recepcion_de_pedido(
         raise Conflicto("No se puede recibir un pedido cancelado.")
     if pedido.estado_recepcion != "PENDIENTE":
         raise Conflicto("El pedido ya fue recibido.")
+    compras_pedido = compra_repository.listar_por_pedido(sesion, pedido.id)
+    if len(compras_pedido) > 1:
+        raise Conflicto(
+            "El pedido tiene más de una factura asociada y no se puede recibir."
+        )
+    if compras_pedido:
+        _validar_detalles_pedido_compra(pedido, compras_pedido[0])
     return (
         "PEDIDO",
         pedido.id,
@@ -214,6 +227,19 @@ def _recepcion_de_pedido(
             for detalle in pedido.detalles
         ],
     )
+
+
+def _validar_detalles_pedido_compra(pedido, compra) -> None:
+    cantidades_pedido = {
+        detalle.id_producto: Decimal(detalle.cantidad) for detalle in pedido.detalles
+    }
+    cantidades_compra = {
+        detalle.id_producto: Decimal(detalle.cantidad) for detalle in compra.detalles
+    }
+    if cantidades_compra != cantidades_pedido:
+        raise Conflicto(
+            "Los productos y cantidades de la factura deben coincidir con el pedido."
+        )
 
 
 def _ingresar_linea(
@@ -394,12 +420,8 @@ def _devolver_a_lotes(
         if lote is None or lote.id_producto != producto.id:
             continue
         devolver = min(cantidad_origen, restante)
-        if (
-            lote.cantidad_inicial + devolver > LIMITE_CANTIDAD
-            or lote.cantidad_disponible + devolver > LIMITE_CANTIDAD
-        ):
-            raise ErrorNegocio("El lote original supera el máximo permitido.")
-        lote.cantidad_inicial += devolver
+        if lote.cantidad_disponible + devolver > lote.cantidad_inicial:
+            continue
         lote.cantidad_disponible += devolver
         restante -= devolver
         devueltos.append((lote, devolver))
@@ -427,12 +449,10 @@ def reintegrar(
         lote = lote_repository.buscar_por_id(sesion, id_lote, bloquear=True)
         if lote is None or lote.id_producto != id_producto:
             raise NoEncontrado("El lote no existe para ese producto.")
-        if (
-            lote.cantidad_inicial + cantidad > LIMITE_CANTIDAD
-            or lote.cantidad_disponible + cantidad > LIMITE_CANTIDAD
-        ):
-            raise ErrorNegocio("El lote supera el máximo permitido.")
-        lote.cantidad_inicial += cantidad
+        if lote.cantidad_disponible + cantidad > lote.cantidad_inicial:
+            raise ErrorNegocio(
+                "La cantidad reintegrada supera la cantidad consumida del lote."
+            )
         lote.cantidad_disponible += cantidad
         devueltos = [(lote, cantidad)]
     else:

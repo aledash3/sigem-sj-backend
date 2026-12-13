@@ -4,11 +4,9 @@ Ventas coordina el cobro en una sola sesión (guía, acuerdo 01): llama a estas 
 su transacción y no confirma nada por su cuenta. Si cualquiera lanza un ``ErrorNegocio``, la
 venta, el stock y la deuda vuelven a su estado anterior.
 
-Cada función tiene por ahora una versión PROVISIONAL. Al integrar su módulo, el responsable
-reemplaza el cuerpo para que llame a su servicio y mantiene la firma:
+Las funciones de Inventario y Caja ya llaman a sus servicios dentro de esta transacción.
+Clientes aún no está integrado y mantiene estas respuestas provisionales:
 
-- Alan (#3): ``descontar_stock`` y ``restituir_stock``, con lotes FEFO y kardex.
-- David (#5): YA INTEGRADO. ``validar_turno`` y ``registrar_cobro_caja`` usan ``caja_service``.
 - Hugo (#6): ``registrar_fiado``, ``revertir_fiado`` y ``datos_facturacion``.
 """
 
@@ -20,7 +18,7 @@ from sqlalchemy.orm import Session
 from app.models.producto import Producto
 from app.models.usuario import Usuario
 from app.models.venta import Venta
-from app.services import caja_service
+from app.services import caja_service, inventario_service
 from app.services.errores import Conflicto, NoEncontrado
 from app.services.sri import Comprador
 
@@ -66,19 +64,22 @@ def bloquear_productos(sesion: Session, ids: list[int]) -> dict[int, Producto]:
 
 def descontar_stock(sesion: Session, producto: Producto, cantidad: Decimal, id_venta: int,
                     usuario: Usuario) -> None:
-    """PROVISIONAL (#3): descuenta stock_actual. Inventario lo reemplaza por lotes FEFO y kardex."""
-    if producto.stock_actual < cantidad:
-        raise Conflicto(
-            f"Stock insuficiente de {producto.nombre}: hay {producto.stock_actual.normalize()}, "
-            f"se piden {cantidad.normalize()}."
-        )
-    producto.stock_actual -= cantidad
+    """Inventario (#3): descuenta por FEFO y registra la salida en el kardex."""
+    inventario_service.consumir(
+        sesion, producto.id, cantidad, usuario, referencia=f"VENTA-{id_venta}"
+    )
 
 
 def restituir_stock(sesion: Session, producto: Producto, cantidad: Decimal, id_venta: int,
                     usuario: Usuario) -> None:
-    """PROVISIONAL (#3): devuelve las unidades de una venta anulada."""
-    producto.stock_actual += cantidad
+    """Inventario (#3): repone los lotes consumidos y registra el reintegro."""
+    inventario_service.reintegrar(
+        sesion,
+        producto.id,
+        cantidad,
+        usuario,
+        referencia=f"VENTA-{id_venta}",
+    )
 
 
 def registrar_fiado(sesion: Session, id_cliente: int, id_venta: int, monto: Decimal, usuario: Usuario) -> None:

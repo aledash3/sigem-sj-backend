@@ -168,12 +168,12 @@ Una recepción recibe **toda** una factura de compra o un pedido. Las cantidades
 }
 ```
 
-La compra queda con `estado_recepcion = RECIBIDA`. Si la compra referencia un pedido, el pedido también pasa a `RECIBIDO` y no admite una segunda recepción. Recibir un pedido marca `RECIBIDA` todas sus facturas asociadas, sin volver a sumar stock, para que una factura no pueda recibirse dos veces. Un pedido cancelado no puede recibirse.
+La compra queda con `estado_recepcion = RECIBIDA`. Cada pedido admite una sola factura, y los productos y cantidades de ambas deben coincidir. Si la compra referencia un pedido, ambos pasan a `RECIBIDO` al confirmar la recepción. Un pedido cancelado, ya recibido o con una asociación de factura inconsistente no puede recibirse.
 
 ### Consumo, ajustes y kardex
 
 - `inventario_service.consumir(sesion, id_producto, cantidad, actor, referencia)` es el contrato para Ventas (#4). Descuenta primero los lotes que vencen antes (FEFO), rechaza cualquier salida que deje stock negativo y **no** hace commit: se ejecuta dentro de la transacción de la venta.
-- `inventario_service.reintegrar(sesion, id_producto, cantidad, actor, referencia, id_lote=None, id_movimiento=None)` devuelve unidades al anular una venta. Localiza la salida por `id_movimiento` o por su `referencia` y reparte la cantidad entre los lotes originales en la proporción en que salió, conservando la caducidad de cada uno. Solo si la salida no tiene desglose (datos anteriores) usa el lote genérico `REINTEGRO-{id}`. Tampoco hace commit.
+- `inventario_service.reintegrar(sesion, id_producto, cantidad, actor, referencia, id_lote=None, id_movimiento=None)` devuelve unidades al anular una venta. Localiza la salida por `id_movimiento` o por su `referencia` y restaura solo `cantidad_disponible` en los lotes originales, conservando `cantidad_inicial` y la caducidad. Solo si la salida no tiene desglose (datos anteriores) usa el lote genérico `REINTEGRO-{id}`. Tampoco hace commit.
 - Los ajustes del administrador también usan FEFO en las salidas, exigen `motivo` y quedan en la bitácora. El kardex guarda cantidad con signo (positiva en entradas, negativa en salidas), saldo resultante, usuario, motivo y referencia. Sus filas no se modifican ni se borran.
 - Las alertas comparan el stock contra `stock_minimo` y usan `dias_aviso_caducidad` de Configuración. Los lotes ya vencidos aparecen con días restantes negativos.
 
@@ -299,6 +299,7 @@ El equipo utilizó herramientas de IA generativa para desarrollar, revisar y pro
 | David Cruz | OpenAI | Codex | Reportes | [#12](https://github.com/aledash3/sigem-sj-backend/pull/12) |
 | Patricio Proaño | Anthropic | Claude Code | Configuración | [#8](https://github.com/aledash3/sigem-sj-backend/pull/8) |
 | Antony Cajamarca | Anthropic | Claude | Ventas | [#14](https://github.com/aledash3/sigem-sj-backend/pull/14) |
+| alanmartin-dev | OpenAI | Codex | Inventario y correcciones de Proveedores | [#16](https://github.com/aledash3/sigem-sj-backend/pull/16) |
 
 ### Alcance del uso de IA
 
@@ -307,6 +308,7 @@ El equipo utilizó herramientas de IA generativa para desarrollar, revisar y pro
 | David Cruz | Inicialización del repositorio, implementación de Caja y Reportes, gestión de dependencias con uv, integración continua, pruebas y documentación. | Ruff, Pytest, PostgreSQL, Docker y GitHub Actions. |
 | Antony Cajamarca | Implementación de Ventas (cálculo de IVA y vuelto, cobro idempotente, promociones, anulación, factura SRI simulada), integración con Caja y Reportes, correcciones de la revisión del PR #14 (idempotencia, identificación del comprador, secuencial de facturas y reversión en caja), pruebas y documentación. | Ruff, Pytest, PostgreSQL, Docker, Swagger y GitHub Actions. |
 | Patricio Proaño | Correcciones solicitadas en la revisión del PR #8 sobre herencia del IVA, campos nulos, tipos y rangos de parámetros, validación de `JWT_SECRETO`, inmutabilidad de la bitácora y estilo del código. | Ruff, Pytest, PostgreSQL y GitHub Actions. |
+| alanmartin-dev | Análisis de revisiones y apoyo puntual con propuestas de cambios y pruebas. El integrante definió y distribuyó buena parte de la lógica, y revisó y corrigió varias propuestas de código generadas por la IA. | Ruff, Pytest y GitHub Actions. |
 
 ### Responsabilidad académica
 

@@ -2,8 +2,10 @@
 
 from decimal import Decimal
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.models.inventario import LoteCaducidad
 from app.models.producto import Producto
 
 RUTA = "/api/ventas"
@@ -16,9 +18,30 @@ async def abrir_turno(cliente, cajero, monto: str = "50.00") -> dict:
 
 
 def poner_stock(motor, id_producto: int, cantidad) -> None:
-    """Mientras no exista Inventario (#3), las pruebas cargan el stock directamente."""
+    """Carga stock de prueba junto con el lote que lo respalda."""
+    cantidad = Decimal(cantidad)
+    codigo = f"VENTA-TEST-{id_producto}"
     with Session(motor) as sesion:
-        sesion.get(Producto, id_producto).stock_actual = Decimal(cantidad)
+        producto = sesion.get(Producto, id_producto)
+        producto.stock_actual = cantidad
+        lote = sesion.scalar(
+            select(LoteCaducidad).where(
+                LoteCaducidad.id_producto == id_producto,
+                LoteCaducidad.codigo_lote == codigo,
+            )
+        )
+        if lote is None:
+            lote = LoteCaducidad(
+                id_producto=id_producto,
+                codigo_lote=codigo,
+                cantidad_inicial=cantidad,
+                cantidad_disponible=cantidad,
+                costo_unitario=producto.costo_unitario,
+            )
+            sesion.add(lote)
+        else:
+            lote.cantidad_inicial = cantidad
+            lote.cantidad_disponible = cantidad
         sesion.commit()
 
 
