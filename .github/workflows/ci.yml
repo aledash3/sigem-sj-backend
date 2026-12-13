@@ -1,10 +1,10 @@
-name: Integración continua
+name: Integración y entrega continuas
 
 on:
   pull_request:
     branches: [desarrollo, main, feat/proveedores]
   push:
-    branches: [desarrollo, main]
+    branches: [desarrollo, main, feat/clientes]
 
 permissions:
   contents: read
@@ -55,6 +55,7 @@ jobs:
           uv run --locked python -m pytest -q --cov=app.services --cov-report=term-missing --cov-fail-under=70
 
   construccion:
+    needs: [calidad, pruebas]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -63,3 +64,33 @@ jobs:
           persist-credentials: false
       - name: Construir la imagen del backend
         run: docker build --tag sigem-sj-backend:ci .
+      - name: Verificar el arranque de la API con PostgreSQL temporal
+        run: |
+          export POSTGRES_DB=pruebas POSTGRES_USER=pruebas POSTGRES_HOST=db
+          export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          export JWT_SECRETO="$(openssl rand -hex 32)"
+          trap 'docker rm -fv api db || true; docker network rm pruebas || true' EXIT
+          docker network create pruebas
+          docker run -d --name db --network pruebas -e POSTGRES_DB -e POSTGRES_USER \
+            -e POSTGRES_PASSWORD --health-cmd="pg_isready -h 127.0.0.1 -U pruebas" \
+            --health-interval=2s --health-retries=20 postgres:17-alpine
+          timeout 60 bash -c 'until docker inspect -f "{{.State.Health.Status}}" db | grep -qx healthy; do sleep 2; done'
+          docker run -d --name api --network pruebas -p 127.0.0.1:8000:8000 \
+            -e POSTGRES_DB -e POSTGRES_USER -e POSTGRES_HOST -e POSTGRES_PASSWORD \
+            -e JWT_SECRETO sigem-sj-backend:ci
+          curl -fsS --retry 25 --retry-delay 2 --retry-connrefused http://127.0.0.1:8000/openapi.json \
+            | python -c 'import json,sys; assert "/api/clientes" in json.load(sys.stdin)["paths"]'
+          docker exec db createdb -U pruebas exclusiva
+          docker exec -e "PRUEBAS_POSTGRESQL_URL=postgresql+psycopg://pruebas:$POSTGRES_PASSWORD@db/exclusiva" \
+            api python -m pytest -p no:cacheprovider -q tests/test_cliente_concurrencia.py tests/test_venta_concurrencia.py
+      - name: Empaquetar la imagen validada
+        if: github.event_name == 'push'
+        run: docker save sigem-sj-backend:ci | gzip > backend.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'push'
+        with:
+          name: backend-${{ github.sha }}
+          path: backend.tar.gz
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
