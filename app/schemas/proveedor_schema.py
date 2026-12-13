@@ -124,6 +124,7 @@ class PedidoRespuesta(BaseModel):
     proveedor: ProveedorRespuesta
     fecha: date
     estado: str
+    estado_recepcion: str
     detalles: list[DetallePedidoRespuesta]
 
 

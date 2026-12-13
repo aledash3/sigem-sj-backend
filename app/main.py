@@ -8,6 +8,7 @@ from app.controllers import (
     caja_controller,
     categoria_controller,
     compra_controller,
+    inventario_controller,
     parametro_controller,
     pedido_controller,
     producto_controller,
@@ -46,6 +47,7 @@ for controlador in (
     proveedor_controller,
     pedido_controller,
     compra_controller,
+    inventario_controller,
     caja_controller,
     reporte_controller,
 ):

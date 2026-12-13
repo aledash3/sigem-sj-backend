@@ -10,6 +10,24 @@ def buscar_por_id(sesion: Session, id_producto: int) -> Producto | None:
     return sesion.get(Producto, id_producto)
 
 
+def buscar_por_id_bloqueado(sesion: Session, id_producto: int) -> Producto | None:
+    return sesion.scalar(
+        select(Producto).where(Producto.id == id_producto).with_for_update(of=Producto)
+    )
+
+
+def bajo_minimo(sesion: Session) -> list[Producto]:
+    consulta = (
+        select(Producto)
+        .where(
+            Producto.activo.is_(True),
+            Producto.stock_actual <= Producto.stock_minimo,
+        )
+        .order_by(Producto.nombre)
+    )
+    return list(sesion.scalars(consulta))
+
+
 def buscar_por_codigo_barras(sesion: Session, codigo: str) -> Producto | None:
     return sesion.scalar(select(Producto).where(Producto.codigo_barras == codigo))
 

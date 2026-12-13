@@ -42,6 +42,12 @@ _POSTGRESQL = [
         "ALTER TABLE categoria ADD COLUMN IF NOT EXISTS tarifa_iva NUMERIC(5, 2) NOT NULL DEFAULT 0 "
         "CONSTRAINT ck_categoria_tarifa_iva CHECK (tarifa_iva BETWEEN 0 AND 100)"
     ),
+    # RF-INV-01: Inventario distingue la recepción física del estado comercial del pedido
+    (
+        "ALTER TABLE pedido_proveedor ADD COLUMN IF NOT EXISTS estado_recepcion VARCHAR(10) "
+        "NOT NULL DEFAULT 'PENDIENTE' "
+        "CONSTRAINT ck_pedido_recepcion CHECK (estado_recepcion IN ('PENDIENTE', 'RECIBIDA'))"
+    ),
     # RNF-11: la bitácora es inmutable también para quien se conecte directamente a PostgreSQL
     f"""CREATE OR REPLACE FUNCTION bitacora_inmutable() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN
