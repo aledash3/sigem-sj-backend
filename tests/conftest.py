@@ -8,7 +8,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
-from app.database import obtener_sesion
+from app.database import Base, obtener_sesion
 from app.esquema import preparar_base_datos
 from app.main import app
 
@@ -24,10 +24,18 @@ def anyio_backend():
 
 @pytest.fixture
 def motor():
-    # Cada prueba usa una base en memoria, independiente de PostgreSQL.
-    motor = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    url_postgresql_pruebas = os.getenv("TEST_DATABASE_URL")
+    if url_postgresql_pruebas:
+        # Solo se usa con una base PostgreSQL exclusiva para pruebas; se vacía por caso.
+        motor = create_engine(url_postgresql_pruebas, pool_pre_ping=True)
+        Base.metadata.drop_all(motor)
+    else:
+        # Cada prueba local usa una base SQLite en memoria, independiente.
+        motor = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     preparar_base_datos(motor)
     yield motor
+    if url_postgresql_pruebas:
+        Base.metadata.drop_all(motor)
     motor.dispose()
 
 
