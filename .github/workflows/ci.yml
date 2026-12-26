@@ -63,6 +63,11 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: "0.13.15"
+      - name: Ejecutar pruebas unitarias aisladas con cobertura
+        run: |
+          export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          export JWT_SECRETO="$(openssl rand -hex 32)"
+          uv run --locked python -m pytest -q tests/unit tests/test_venta_calculo.py --cov=app.services --cov-report=term-missing
       - name: Ejecutar Pytest y exigir un 70 % de cobertura en los servicios
         run: |
           # Las pruebas usan SQLite en memoria y configuración temporal.

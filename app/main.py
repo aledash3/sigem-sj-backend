@@ -39,7 +39,7 @@ async def ciclo_de_vida(app: FastAPI):
 app = FastAPI(
     title="SIGEM-SJ",
     description="API del Sistema de Gestión del Minimarket San José.",
-    version="0.1.0",
+    version="1.0.0",
     lifespan=ciclo_de_vida,
 )
 for controlador in (
