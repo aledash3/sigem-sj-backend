@@ -6,13 +6,13 @@ La suite verifica reglas de negocio, contratos HTTP y operaciones que involucran
 
 ## Resultados de referencia
 
-[Commit `24ced62`](https://github.com/aledash3/sigem-sj-backend/commit/24ced62d598bb39e1d763aaa0f1a35d55261d683) · [Ejecución 49153959634](https://github.com/aledash3/sigem-sj-backend/actions/runs/49153959634) · Integración de Inventario en `desarrollo`.
+[Commit `76ad560`](https://github.com/aledash3/sigem-sj-backend/commit/76ad560ce31bb86540e61fa3aedcdf3c1fff656b) · [Ejecución 49163029607](https://github.com/aledash3/sigem-sj-backend/actions/runs/49163029607) · Integración de los siete módulos en `main` mediante el [PR #20](https://github.com/aledash3/sigem-sj-backend/pull/20).
 
 | Comprobación | Resultado observado |
 | --- | --- |
 | Calidad | Ruff aprobó `app` y `tests`. |
-| Suite completa | 217 pruebas aprobadas. |
-| Cobertura de `app.services` | 96,80 % con un mínimo exigido del 70 %. |
+| Suite completa | 222 pruebas aprobadas. |
+| Cobertura de `app.services` | 96,81 % con un mínimo exigido del 70 %. |
 | Proveedores e Inventario en PostgreSQL 18 | 35 pruebas aprobadas. |
 | Construcción y arranque | Imagen construida, API en ejecución y ruta de Clientes presente en OpenAPI. |
 | Concurrencia en el contenedor con PostgreSQL 17 | 3 pruebas aprobadas. |
@@ -44,6 +44,7 @@ Pytest usa SQLite en memoria por defecto. Si faltan las variables de PostgreSQL,
 | --- | --- | --- |
 | Unitarias | Descuentos, IVA, totales y vuelto con decimales. | [Cálculos de venta](../tests/test_venta_calculo.py) |
 | API y permisos | Crear una categoría, rechazar duplicados y verificar cambios de precio por rol. | [Categorías](../tests/test_categoria.py) y [productos](../tests/test_producto.py) |
+| Contratos OpenAPI | Comprobar las descripciones, los errores JSON y los tipos de contenido de las etiquetas, las facturas y los tickets. | [OpenAPI](../tests/test_openapi.py) |
 | Integración | Recibir mercancía, vender por lotes y anular conservando cantidades y kardex. | [Ventas](../tests/test_venta.py) |
 | Integración | Aplicar abonos a la deuda más antigua y comprobar que Caja registra un solo ingreso. | [Clientes](../tests/test_cliente.py) |
 | Regresión | Conciliar IVA mixto, fiados anulados y los importes exportados. | [Reportes](../tests/test_reportes.py) |
