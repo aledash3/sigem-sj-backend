@@ -243,7 +243,11 @@ def test_desactivar_usuario_y_auditar(sesion, bitacora):
     usuario = _usuario()
     with patch(f"{REPO}.buscar_por_id", return_value=usuario):
         assert usuario_service.desactivar(sesion, 2, _actor()).activo is False
-    assert bitacora.call_args.args[3] == "DESACTIVAR"
+        usuario_service.desactivar(sesion, 2, _actor())
+    bitacora.assert_called_once()
+    assert bitacora.call_args.args[3:] == (
+        "DESACTIVAR", {"id": 2, "activo": True}, {"id": 2, "activo": False}
+    )
 
 
 def test_no_se_desactiva_la_propia_cuenta(sesion, bitacora):

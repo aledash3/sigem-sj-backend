@@ -162,7 +162,11 @@ def test_desactivar_producto_y_auditar(sesion, bitacora):
     producto = _producto()
     with patch(f"{PRODUCTOS}.buscar_por_id", return_value=producto):
         assert producto_service.desactivar(sesion, 1, ACTOR).activo is False
-    assert bitacora.call_args.args[3] == "DESACTIVAR"
+        producto_service.desactivar(sesion, 1, ACTOR)
+    bitacora.assert_called_once()
+    assert bitacora.call_args.args[3:] == (
+        "DESACTIVAR", {"id": 1, "activo": True}, {"id": 1, "activo": False}
+    )
 
 
 def test_obtener_por_codigo_de_barras(sesion):
