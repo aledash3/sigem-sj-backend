@@ -24,3 +24,14 @@ dev = [
     "pytest-cov==7.1.0",
     "ruff==0.17.7",
 ]
+
+[tool.coverage.run]
+source = ["app"]
+omit = [
+    "app/__init__.py",
+    "app/*/__init__.py",
+]
+
+[tool.coverage.report]
+show_missing = true
+precision = 2

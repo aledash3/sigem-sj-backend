@@ -29,6 +29,25 @@ def _tablas(reporte):
     yield from reporte.secciones.items()
 
 
+def _escribir_filas(hoja, filas, columnas, cabecera):
+    for i, fila in enumerate(filas, cabecera + 1):
+        for j, valor in enumerate(fila.values(), 1):
+            celda = hoja.cell(i, j, valor)
+            if isinstance(valor, str):
+                # Un nombre que empiece por '=' debe seguir siendo texto al abrirlo.
+                celda.data_type = "s"
+                celda.alignment = Alignment(wrap_text=True, vertical="center")
+            elif isinstance(valor, Decimal):
+                celda.number_format = (
+                    "#,##0.00#"
+                    if columnas[j - 1] in ("cantidad", "stock", "disponible", "mínimo")
+                    or fila.get("indicador") == "Cantidad"
+                    else "#,##0.00"
+                )
+            if (i - cabecera) % 2 == 0:
+                celda.fill = PatternFill("solid", fgColor=CLARO)
+
+
 def excel(reporte: Reporte) -> bytes:
     libro = Workbook()
     libro.remove(libro.active)
@@ -60,22 +79,7 @@ def excel(reporte: Reporte) -> bytes:
             celda = hoja.cell(cabecera, j, _etiqueta(clave))
             celda.font = Font(bold=True, color="FFFFFF")
             celda.fill = PatternFill("solid", fgColor=VERDE)
-        for i, fila in enumerate(filas, cabecera + 1):
-            for j, valor in enumerate(fila.values(), 1):
-                celda = hoja.cell(i, j, valor)
-                if isinstance(valor, str):
-                    # Un nombre que empiece por '=' debe seguir siendo texto al abrirlo.
-                    celda.data_type = "s"
-                    celda.alignment = Alignment(wrap_text=True, vertical="center")
-                elif isinstance(valor, Decimal):
-                    celda.number_format = (
-                        "#,##0.00#"
-                        if columnas[j - 1] in ("cantidad", "stock", "disponible", "mínimo")
-                        or fila.get("indicador") == "Cantidad"
-                        else "#,##0.00"
-                    )
-                if (i - cabecera) % 2 == 0:
-                    celda.fill = PatternFill("solid", fgColor=CLARO)
+        _escribir_filas(hoja, filas, columnas, cabecera)
         for j in range(1, ancho + 1):
             largo = (
                 max((len(str(f[columnas[j - 1]])) for f in filas), default=0)

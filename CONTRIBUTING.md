@@ -42,6 +42,12 @@ Usa nombres cortos en español con prefijos como `feat/`, `fix/`, `docs/` o `tes
 - Incluye pruebas de éxito y error. Para una corrección, reproduce primero el fallo y conserva la prueba de regresión.
 - Gestiona dependencias con `uv`. Mantén fuera de Git los secretos, los datos privados y los informes personales.
 
+### Tamaño y revisión
+
+Separa los módulos por responsabilidad y agrupa las pruebas por comportamiento. Si un archivo supera 300 líneas, revisa si mezcla procesos distintos. Por encima de 500 líneas el CI falla. Conserva nombres descriptivos y casos de error al dividir el código.
+
+Antes de aprobar, revisa los [avisos del CI](docs/pruebas.md#controles-del-ci) y comprueba que las pruebas fallen si cambia el resultado esperado. En operaciones con dinero o inventario verifica importes, tipo de movimiento y efectos de repetir la operación.
+
 ## Conventional Commits
 
 Escribe un cambio lógico por commit. Sigue el formato `tipo(ámbito): descripción` con una acción concreta en español. El ámbito es opcional.

@@ -17,11 +17,6 @@ def totales_por_turno(sesion: Session, ids: list[int]):
     """Caja y Reportes usan el mismo corte para los fiados de cada turno."""
     m = MovimientoCaja
     cierre = TurnoCaja.fecha_cierre
-    if sesion.get_bind().dialect.name == "sqlite":
-        # SQLite guarda Caja en UTC y Ventas en hora de Ecuador, sin zona.
-        # Convertir los segundos completos y conservar los microsegundos del cierre.
-        segundos = func.datetime(func.substr(cierre, 1, 19), "-5 hours", type_=String)
-        cierre = segundos + func.substr(cierre, 20)
     anuladas = (
         select(Venta.id_turno, cast(Venta.id, String))
         .join(TurnoCaja, TurnoCaja.id == Venta.id_turno)

@@ -1,8 +1,9 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
 
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.types import TypeDecorator
 
 from app.database import Base
 
@@ -18,6 +19,27 @@ def ahora_ecuador() -> datetime:
     return datetime.now(ZONA_ECUADOR)
 
 
+class InstanteVenta(TypeDecorator[datetime]):
+    """Guarda instantes UTC incluso en SQLite, que descarta el huso horario."""
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            raise ValueError("La fecha de venta requiere zona horaria.")
+        return value.astimezone(UTC)
+
+    def process_result_value(self, value, dialect):
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=UTC)
+        return value.astimezone(ZONA_ECUADOR)
+
+
 class Venta(Base):
     """Cabecera de la venta (RF-VEN-06 a 13). Los importes se guardan como NUMERIC exacto."""
 
@@ -29,7 +51,7 @@ class Venta(Base):
     id_usuario: Mapped[int] = mapped_column(ForeignKey("usuario.id"))
     id_turno: Mapped[int] = mapped_column(ForeignKey("turno_caja.id"), index=True)
     id_cliente: Mapped[int | None] = mapped_column(ForeignKey("cliente.id_cliente"), index=True)
-    fecha_hora: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=ahora_ecuador)
+    fecha_hora: Mapped[datetime] = mapped_column(InstanteVenta(), default=ahora_ecuador)
     medio_pago: Mapped[str] = mapped_column(String(15))
     referencia_pago: Mapped[str | None] = mapped_column(String(60))
     tipo_comprobante: Mapped[str] = mapped_column(String(10), default=TICKET)
@@ -47,7 +69,7 @@ class Venta(Base):
     estado: Mapped[str] = mapped_column(String(10), default=CONFIRMADA)
     motivo_anulacion: Mapped[str | None] = mapped_column(String(250))
     id_usuario_anulacion: Mapped[int | None] = mapped_column(ForeignKey("usuario.id"))
-    fecha_anulacion: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    fecha_anulacion: Mapped[datetime | None] = mapped_column(InstanteVenta())
 
     detalles: Mapped[list["DetalleVenta"]] = relationship(
         back_populates="venta", cascade="all, delete-orphan", order_by="DetalleVenta.id", lazy="selectin"
