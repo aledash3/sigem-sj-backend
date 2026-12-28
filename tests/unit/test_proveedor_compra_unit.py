@@ -68,7 +68,7 @@ def test_desactivar_proveedor_impide_nuevas_operaciones(sesion, servicio, repo):
 
 
 @pytest.mark.parametrize("repo", [pedido_repository, compra_repository])
-def test_fallo_de_bitacora_revierte_operacion(sesion, repo):
+def test_fallo_de_bitacora_solicita_rollback_sin_commit(sesion, repo):
     registro = SimpleNamespace(estado="PENDIENTE", estado_pago="PENDIENTE")
     with (
         patch.object(repo, "buscar_por_id", return_value=registro) as buscar,

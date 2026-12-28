@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from app.models.cliente import Abono, AplicacionAbono, Cliente, Fiado
-from app.models.venta import ZONA_ECUADOR
+from app.models.venta import ZONA_ECUADOR, Venta
 from app.schemas.cliente_schema import AbonoEntrada, ClienteEntrada
 from app.services import cliente_service as servicio
 from app.services.errores import Conflicto, ErrorNegocio, NoEncontrado
@@ -216,7 +216,12 @@ def test_historial_consulta_ventas_confirmadas(sesion):
     with patch.object(servicio.repo, "confirmadas") as consulta:
         ventas = servicio.historial(sesion, 1, desde, hasta)
     consulta.assert_called_once_with(1, desde, hasta)
-    sesion.scalars.assert_called_once_with(consulta.return_value.order_by.return_value)
+    orden = consulta.return_value.order_by
+    orden.assert_called_once()
+    fecha, identificador = orden.call_args.args
+    assert fecha.compare(Venta.fecha_hora.desc())
+    assert identificador.compare(Venta.id.desc())
+    sesion.scalars.assert_called_once_with(orden.return_value)
     assert ventas is sesion.scalars.return_value.all.return_value
 
 
@@ -239,8 +244,8 @@ def test_ficha_intercala_abono_y_anulacion_sin_mora(sesion):
     preferencias.assert_called_once_with(sesion, 1, hoy.date(), 20, 4)
     assert ficha.frecuente and not ficha.en_mora
     assert ficha.saldo == 6
-    assert [(m.tipo, m.referencia) for m in ficha.movimientos] == [
-        ("ANULADO", 8),
-        ("FIADO", 9),
-        ("ABONO", 3),
+    assert [(m.tipo, m.referencia, m.monto, m.pendiente) for m in ficha.movimientos] == [
+        ("ANULADO", 8, Decimal(20), Decimal(0)),
+        ("FIADO", 9, Decimal(10), Decimal(6)),
+        ("ABONO", 3, Decimal(4), None),
     ]

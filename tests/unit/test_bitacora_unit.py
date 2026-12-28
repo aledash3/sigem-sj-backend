@@ -43,7 +43,7 @@ def test_registrar_delega_sin_confirmar_la_transaccion():
 
 
 @pytest.mark.parametrize("entidad", [None, "pedido_proveedor"])
-def test_listar_respeta_filtro_limite_y_orden(entidad):
+def test_listar_delega_entidad_y_limite(entidad):
     sesion = MagicMock()
     eventos = [BitacoraAuditoria(id_usuario=7), BitacoraAuditoria(id_usuario=2)]
     with patch.object(servicio.bitacora_repository, "listar", return_value=eventos) as listar:
