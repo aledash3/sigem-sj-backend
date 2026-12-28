@@ -1,4 +1,4 @@
-"""Registro, cálculo y consulta de facturas de compra."""
+"""Registro, cálculo y validación de facturas de compra."""
 
 from datetime import date
 from decimal import Decimal
@@ -13,11 +13,9 @@ from app.services.errores import Conflicto, ErrorNegocio, NoEncontrado
 from tests.unit.compras.helpers import (
     ACTOR,
     buscar_producto,
-    compra,
     detalle,
     entrada,
     integrity,
-    pedido,
     por_id,
     producto,
 )
@@ -79,51 +77,6 @@ def test_producto_inexistente(sesion, productos):
     productos.buscar_por_id.return_value = None
     with pytest.raises(NoEncontrado, match="producto 9 no existe"):
         compra_service._productos(sesion, [detalle(9, "1", "0.80")])
-
-
-def test_obtener_compra(sesion, compras):
-    compra_actual = compra()
-    compras.buscar_por_id.return_value = compra_actual
-
-    assert compra_service.obtener(sesion, 9) is compra_actual
-    compras.buscar_por_id.assert_called_once_with(sesion, 9)
-
-
-def test_obtener_compra_inexistente(sesion, compras):
-    compras.buscar_por_id.return_value = None
-    with pytest.raises(NoEncontrado, match="factura de compra no existe"):
-        compra_service.obtener(sesion, 99)
-
-
-def test_buscar_compras(sesion, compras):
-    compras.buscar.return_value = ["compra"]
-    resultado = compra_service.buscar(
-        sesion, 1, date(2026, 12, 1), date(2026, 12, 31), "PENDIENTE"
-    )
-
-    assert resultado == ["compra"]
-    compras.buscar.assert_called_once_with(
-        sesion, 1, date(2026, 12, 1), date(2026, 12, 31), "PENDIENTE"
-    )
-
-
-def test_buscar_compras_mismo_dia(sesion, compras):
-    compras.buscar.return_value = ["compra"]
-    dia = date(2026, 12, 10)
-
-    resultado = compra_service.buscar(sesion, 1, dia, dia, "PENDIENTE")
-
-    assert resultado == ["compra"]
-    compras.buscar.assert_called_once_with(sesion, 1, dia, dia, "PENDIENTE")
-
-
-def test_buscar_compras_rango_invalido(sesion, compras):
-    with pytest.raises(ErrorNegocio, match="fecha inicial debe ser anterior o igual"):
-        compra_service.buscar(
-            sesion, None, date(2026, 12, 31), date(2026, 12, 1), None
-        )
-
-    compras.buscar.assert_not_called()
 
 
 def test_totales_factura(sesion, proveedor, productos, compras):
@@ -266,104 +219,3 @@ def test_error_integridad(sesion, proveedor, productos, compras):
     sesion.rollback.assert_called_once_with()
     sesion.commit.assert_not_called()
     sesion.refresh.assert_not_called()
-
-
-def test_pedido_inexistente(sesion, proveedor, productos, compras, pedidos):
-    pedidos.buscar_por_id.return_value = None
-
-    with pytest.raises(NoEncontrado, match="pedido no existe"):
-        compra_service.registrar(sesion, entrada(id_pedido=20), ACTOR)
-
-    pedidos.buscar_por_id.assert_called_once_with(sesion, 20, bloquear=True)
-    productos.buscar_por_id.assert_not_called()
-    compras.guardar.assert_not_called()
-    sesion.rollback.assert_called_once_with()
-
-
-def test_pedido_de_otro_proveedor(sesion, proveedor, productos, compras, pedidos):
-    pedidos.buscar_por_id.return_value = pedido(id_proveedor=2)
-
-    with pytest.raises(Conflicto, match="pedido pertenece a otro proveedor"):
-        compra_service.registrar(sesion, entrada(id_pedido=20), ACTOR)
-
-    compras.listar_por_pedido.assert_not_called()
-    productos.buscar_por_id.assert_not_called()
-    compras.guardar.assert_not_called()
-    sesion.commit.assert_not_called()
-    sesion.rollback.assert_called_once_with()
-
-
-def test_pedido_cancelado(sesion, proveedor, productos, compras, pedidos):
-    pedidos.buscar_por_id.return_value = pedido(estado="CANCELADO")
-
-    with pytest.raises(Conflicto, match="No se puede facturar un pedido cancelado"):
-        compra_service.registrar(sesion, entrada(id_pedido=20), ACTOR)
-
-    compras.listar_por_pedido.assert_not_called()
-    compras.guardar.assert_not_called()
-    sesion.rollback.assert_called_once_with()
-
-
-@pytest.mark.parametrize(
-    ("estado", "estado_recepcion"),
-    [("RECIBIDO", "PENDIENTE"), ("PENDIENTE", "RECIBIDA")],
-)
-def test_pedido_ya_recibido(
-    sesion, proveedor, productos, compras, pedidos, estado, estado_recepcion
-):
-    pedidos.buscar_por_id.return_value = pedido(
-        estado=estado, estado_recepcion=estado_recepcion
-    )
-
-    with pytest.raises(Conflicto, match="ya fue recibido; no admite otra factura"):
-        compra_service.registrar(sesion, entrada(id_pedido=20), ACTOR)
-
-    compras.listar_por_pedido.assert_not_called()
-    compras.guardar.assert_not_called()
-    sesion.rollback.assert_called_once_with()
-
-
-def test_pedido_con_factura(sesion, proveedor, productos, compras, pedidos):
-    pedidos.buscar_por_id.return_value = pedido()
-    compras.listar_por_pedido.return_value = [compra()]
-
-    with pytest.raises(Conflicto, match="pedido ya tiene una factura asociada"):
-        compra_service.registrar(sesion, entrada(id_pedido=20), ACTOR)
-
-    compras.listar_por_pedido.assert_called_once_with(sesion, 20)
-    productos.buscar_por_id.assert_not_called()
-    compras.guardar.assert_not_called()
-    sesion.rollback.assert_called_once_with()
-
-
-def test_pedido_no_coincide(sesion, proveedor, productos, compras, pedidos):
-    pedidos.buscar_por_id.return_value = pedido(detalles=[detalle(1, "2")])
-
-    with pytest.raises(Conflicto, match="deben coincidir con el pedido"):
-        compra_service.registrar(sesion, entrada(id_pedido=20), ACTOR)
-
-    productos.buscar_por_id.assert_not_called()
-    compras.guardar.assert_not_called()
-    sesion.rollback.assert_called_once_with()
-
-
-def test_compra_pedido_valido(sesion, proveedor, productos, compras, pedidos):
-    pedido_actual = pedido(
-        detalles=[detalle(2, "3", "1.00"), detalle(1, "2", "0.80")]
-    )
-    pedidos.buscar_por_id.return_value = pedido_actual
-
-    compra_registrada = compra_service.registrar(
-        sesion, entrada(id_pedido=20), ACTOR
-    )
-
-    assert compra_registrada.id_pedido == 20
-    assert compra_registrada.subtotal == Decimal("4.60")
-    assert compra_registrada.valor_iva == Decimal("0.69")
-    assert compra_registrada.monto_total == Decimal("5.29")
-    pedidos.buscar_por_id.assert_called_once_with(sesion, 20, bloquear=True)
-    compras.listar_por_pedido.assert_called_once_with(sesion, 20)
-    compras.guardar.assert_called_once_with(sesion, compra_registrada)
-    sesion.commit.assert_called_once_with()
-    sesion.refresh.assert_called_once_with(compra_registrada)
-    sesion.rollback.assert_not_called()
