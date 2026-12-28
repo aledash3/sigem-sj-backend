@@ -28,7 +28,11 @@ jobs:
         with:
           version: "0.13.15"
       - name: Analizar el código con Ruff
-        run: uv run --locked --only-group dev ruff check app tests
+        run: uv run --locked --only-group dev ruff check app tests scripts
+      - name: Verificar el tamaño y revisar duplicación
+        run: |
+          uv run --locked --only-group dev python -m pytest -q scripts/test_calidad.py
+          python scripts/calidad.py
 
   pruebas:
     runs-on: ubuntu-latest
@@ -67,13 +71,16 @@ jobs:
         run: |
           export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
           export JWT_SECRETO="$(openssl rand -hex 32)"
-          uv run --locked python -m pytest -q tests/unit tests/test_venta_calculo.py --cov=app.services --cov-report=term-missing
+          uv run --locked python -m pytest -q tests/unit tests/test_venta_calculo.py \
+            --doctest-modules app/services/venta_calculo.py \
+            --cov=app.services --cov-report=term-missing --cov-report=json:.coverage-unit.json
+          python scripts/calidad.py --cobertura .coverage-unit.json
       - name: Ejecutar Pytest y exigir un 70 % de cobertura en los servicios
         run: |
           # Las pruebas usan SQLite en memoria y configuración temporal.
           export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
           export JWT_SECRETO="$(openssl rand -hex 32)"
-          uv run --locked python -m pytest -q --cov=app.services --cov-report=term-missing --cov-fail-under=70
+          uv run --locked python -m pytest -q tests --cov=app.services --cov-report=term-missing --cov-fail-under=70
 
       - name: Probar Proveedores, Inventario y Ventas en PostgreSQL 18
         env:
