@@ -96,7 +96,11 @@ def totalizar(lineas: Iterable[LineaCalculada]) -> Totales:
 
 
 def calcular_vuelto(total: Decimal, recibido: Decimal) -> Decimal:
-    """RF-VEN-08: el vuelto nunca es negativo; si falta dinero, la venta no se confirma."""
+    """RF-VEN-08: el vuelto nunca es negativo; si falta dinero, la venta no se confirma.
+
+    >>> calcular_vuelto(Decimal("13.40"), Decimal("20.00"))
+    Decimal('6.60')
+    """
     if recibido < total:
         raise ValueError(f"El monto recibido ({recibido}) no cubre el total ({total}).")
     return redondear(recibido - total)
