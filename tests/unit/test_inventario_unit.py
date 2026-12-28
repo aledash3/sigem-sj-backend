@@ -1,9 +1,10 @@
 """Pruebas unitarias aisladas de inventario (sin base de datos)."""
 
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import MagicMock, call, patch
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy.exc import IntegrityError
@@ -133,8 +134,19 @@ def _pedido(
 # ---------------------------------------------------------------- _hoy_ecuador
 
 
-def test_hoy_ecuador_devuelve_una_fecha():
-    assert isinstance(inventario_service._hoy_ecuador(), date)
+@pytest.mark.parametrize(
+    ("instante_utc", "fecha_esperada"),
+    [
+        (datetime(2026, 1, 2, 2, 0, tzinfo=UTC), date(2026, 1, 1)),
+        (datetime(2026, 1, 2, 5, 0, tzinfo=UTC), date(2026, 1, 2)),
+    ],
+)
+def test_hoy_ecuador_usa_guayaquil(instante_utc, fecha_esperada):
+    with patch.object(inventario_service, "datetime") as reloj:
+        reloj.now.side_effect = lambda zona: instante_utc.astimezone(zona)
+        assert inventario_service._hoy_ecuador() == fecha_esperada
+
+    reloj.now.assert_called_once_with(ZoneInfo("America/Guayaquil"))
 
 
 # ----------------------------------------------------------- _validar_caducidad

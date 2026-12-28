@@ -35,7 +35,7 @@ def _etiqueta(
 # ----------------------------------------------------------------- _ean13_valido
 
 
-def test_ean13_valido_acepta_codigos_con_digito_verificador_correcto():
+def test_ean13_valido():
     assert etiqueta_service._ean13_valido(EAN_VALIDO) is True
     assert etiqueta_service._ean13_valido("4006381333931") is True
 
@@ -52,14 +52,14 @@ def test_ean13_valido_acepta_codigos_con_digito_verificador_correcto():
         "abcdefghijklm",
     ],
 )
-def test_ean13_valido_rechaza_longitud_caracteres_o_verificador_invalidos(codigo):
+def test_ean13_invalido(codigo):
     assert etiqueta_service._ean13_valido(codigo) is False
 
 
 # ---------------------------------------------------------------- _codigo_barras
 
 
-def test_codigo_barras_usa_ean13_cuando_el_codigo_es_valido():
+def test_codigo_barras_ean13():
     with (
         patch.object(etiqueta_service, "createBarcodeDrawing") as crear_ean,
         patch.object(etiqueta_service.code128, "Code128") as crear_code128,
@@ -79,7 +79,7 @@ def test_codigo_barras_usa_ean13_cuando_el_codigo_es_valido():
     crear_code128.assert_not_called()
 
 
-def test_codigo_barras_usa_code128_como_respaldo_de_codigos_externos():
+def test_codigo_barras_code128():
     codigo = "7861234567890"  # trece dígitos, pero no es un EAN-13 válido
     with (
         patch.object(etiqueta_service, "createBarcodeDrawing") as crear_ean,
@@ -99,7 +99,7 @@ def test_codigo_barras_usa_code128_como_respaldo_de_codigos_externos():
     )
 
 
-def test_codigo_barras_genera_dibujos_reales_para_ambos_formatos():
+def test_codigo_barras_real():
     ean = etiqueta_service._codigo_barras(EAN_VALIDO)
     respaldo = etiqueta_service._codigo_barras("7861234567890")
 
@@ -111,7 +111,7 @@ def test_codigo_barras_genera_dibujos_reales_para_ambos_formatos():
 # ----------------------------------------------------------------------- _celda
 
 
-def test_celda_escapa_html_y_muestra_precio_final_con_iva():
+def test_celda_escapa_html():
     etiqueta = _etiqueta(nombre="Leche <b>1 L</b> & Cía", precio="1.10")
 
     contenido, codigo = etiqueta_service._celda(etiqueta)
@@ -127,9 +127,9 @@ def test_celda_escapa_html_y_muestra_precio_final_con_iva():
 # ------------------------------------------------------------------------- pdf
 
 
-def test_pdf_genera_documento_valido_con_copias_y_codigos():
+def test_pdf_respeta_las_copias():
     etiquetas = [
-        _etiqueta(copias=3, nombre="Leche <entera> & Cía"),
+        _etiqueta(copias=3, nombre="Leche entera 1 L"),
         _etiqueta(
             id_producto=2,
             nombre="Pan integral",
@@ -145,18 +145,17 @@ def test_pdf_genera_documento_valido_con_copias_y_codigos():
     lector = PdfReader(BytesIO(contenido))
     assert len(lector.pages) >= 1
     texto = "\n".join(pagina.extract_text() for pagina in lector.pages)
-    assert "Leche <entera> & Cía" in texto
-    assert "Pan integral" in texto
-    assert "$1.10" in texto
-    assert "$2.50" in texto
-    assert "IVA incluido" in texto
-    # ReportLab separa visualmente los dígitos del EAN-13 con espacios.
+    assert texto.count("Leche entera 1 L") == 3
+    assert texto.count("Pan integral") == 1
+    assert texto.count("$1.10") == 3
+    assert texto.count("$2.50") == 1
+    assert texto.count("IVA incluido") == 4
     texto_compacto = "".join(texto.split())
     assert EAN_VALIDO in texto_compacto
     assert "7861234567890" in texto_compacto
 
 
-def test_pdf_rellena_la_ultima_fila_con_celdas_vacias():
+def test_pdf_rellena_filas():
     # Cuatro celdas en una tabla de tres columnas: la segunda fila queda incompleta.
     etiquetas = [_etiqueta(id_producto=1, copias=2), _etiqueta(id_producto=2, copias=2)]
 
