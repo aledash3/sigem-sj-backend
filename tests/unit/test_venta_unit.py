@@ -237,6 +237,10 @@ def test_si_falla_el_fiado_se_revierte_toda_la_venta(entorno):
 
 def test_registrar_con_factura_crea_el_comprobante_y_lo_envia_despues_del_cobro(entorno):
     sesion = MagicMock()
+    # Un solo registro de eventos para comparar el commit con el envío al SRI.
+    orden = MagicMock()
+    orden.attach_mock(sesion.commit, "commit")
+    orden.attach_mock(entorno.comprobantes.enviar, "enviar")
     con_comprobante = SimpleNamespace(id=7, comprobante=SimpleNamespace(id=30))
     entorno.repositorio.buscar_por_id.return_value = con_comprobante
     venta_service.registrar(sesion, _entrada(solicita_factura=True, cliente_factura=COMPRADOR), _cajero())
@@ -245,9 +249,9 @@ def test_registrar_con_factura_crea_el_comprobante_y_lo_envia_despues_del_cobro(
     assert guardada.tipo_comprobante == "FACTURA"
     entorno.comprobantes.crear_para_venta.assert_called_once_with(sesion, guardada, Comprador(**COMPRADOR))
     entorno.comprobantes.enviar.assert_called_once_with(sesion, 30)
-    # El envío al SRI ocurre después de confirmar el cobro (DA-05).
-    nombres = [nombre for nombre, *_ in sesion.mock_calls]
-    assert nombres.index("commit") < nombres.index("expire")
+    # DA-05: el envío al SRI ocurre después de confirmar el cobro. Si se enviara dentro de la
+    # transacción y luego fallara el commit, saldría una factura de una venta revertida.
+    assert orden.mock_calls == [call.commit(), call.enviar(sesion, 30)]
 
 
 def test_envio_simultaneo_del_mismo_id_origen_devuelve_la_venta_ganadora(entorno):
@@ -391,9 +395,14 @@ def test_validar_turno_exige_escritura_en_caja():
 
 @pytest.mark.parametrize("monto, llamadas", [(Decimal("0.00"), 0), (Decimal("13.40"), 1)])
 def test_registrar_cobro_caja_omite_las_ventas_de_total_cero(monto, llamadas):
+    sesion, cajero = MagicMock(), _cajero()
     with patch(f"{MODULO}.caja_service.registrar_venta") as registrar:
-        venta_integraciones.registrar_cobro_caja(MagicMock(), 1, _cajero(), 7, monto, "EFECTIVO")
-    assert registrar.call_count == llamadas
+        venta_integraciones.registrar_cobro_caja(sesion, 1, cajero, 7, monto, "EFECTIVO")
+    if llamadas:
+        # El importe exacto: contar llamadas dejaría pasar $14,40 en vez de $13,40.
+        registrar.assert_called_once_with(sesion, 1, cajero, 7, monto, "EFECTIVO")
+    else:
+        registrar.assert_not_called()
 
 
 def test_revertir_cobro_caja_segun_el_medio_de_pago():
