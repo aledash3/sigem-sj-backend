@@ -152,6 +152,15 @@ def _repetida(venta: Venta, datos: VentaEntrada) -> Venta:
     return venta
 
 
+def _pago(datos: VentaEntrada, total: Decimal) -> tuple[Decimal, Decimal]:
+    if datos.medio_pago != EFECTIVO:
+        return total, CERO
+    try:
+        return datos.monto_recibido, calcular_vuelto(total, datos.monto_recibido)
+    except ValueError as error:
+        raise ErrorNegocio(str(error)) from error
+
+
 def registrar(sesion: Session, datos: VentaEntrada, cajero: Usuario) -> tuple[Venta, bool]:
     """RF-VEN-06 a 11. Devuelve la venta y si se creó ahora (False si era un reenvío)."""
     existente = venta_repository.buscar_por_origen(sesion, datos.id_origen)
@@ -164,14 +173,7 @@ def registrar(sesion: Session, datos: VentaEntrada, cajero: Usuario) -> tuple[Ve
             productos, lineas = _calcular(sesion, _agrupar(datos.detalles), bloquear=True)
             totales = totalizar(lineas)
 
-            if datos.medio_pago == EFECTIVO:
-                try:
-                    recibido = datos.monto_recibido
-                    vuelto = calcular_vuelto(totales.total, recibido)
-                except ValueError as error:
-                    raise ErrorNegocio(str(error)) from error
-            else:
-                recibido, vuelto = totales.total, CERO
+            recibido, vuelto = _pago(datos, totales.total)
             if datos.id_cliente is not None:
                 cliente_service.validar_venta(sesion, datos.id_cliente, datos.medio_pago == FIADO)
             comprador = _comprador(sesion, datos) if datos.solicita_factura else None

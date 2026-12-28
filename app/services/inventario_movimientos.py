@@ -1,6 +1,6 @@
 """Descuento FEFO y registro de movimientos en la transacción del llamador."""
 
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from sqlalchemy.orm import Session
 
@@ -73,6 +73,17 @@ def _lote_unico(usados: list[tuple[LoteCaducidad, Decimal]]) -> int | None:
     return usados[0][0].id if len(usados) == 1 else None
 
 
+def descontar_stock(sesion: Session, producto: Producto, cantidad: Decimal):
+    if producto.stock_actual < cantidad:
+        raise Conflicto(
+            f"{producto.nombre}: stock insuficiente "
+            f"({producto.stock_actual} disponible, {cantidad} solicitado)."
+        )
+    usados = _descontar_lotes(sesion, producto.id, cantidad)
+    producto.stock_actual -= cantidad
+    return usados
+
+
 def consumir(
     sesion: Session,
     id_producto: int,
@@ -84,13 +95,7 @@ def consumir(
     if cantidad <= 0:
         raise ErrorNegocio("La cantidad de salida debe ser mayor que cero.")
     producto = _producto(sesion, id_producto)
-    if producto.stock_actual < cantidad:
-        raise Conflicto(
-            f"{producto.nombre}: stock insuficiente "
-            f"({producto.stock_actual} disponible, {cantidad} solicitado)."
-        )
-    usados = _descontar_lotes(sesion, id_producto, cantidad)
-    producto.stock_actual -= cantidad
+    usados = descontar_stock(sesion, producto, cantidad)
     return _movimiento(
         sesion,
         producto,
@@ -102,3 +107,39 @@ def consumir(
         id_lote=_lote_unico(usados),
         usados=usados,
     )
+
+
+def leer_detalle_lote(item: object) -> tuple[int, Decimal] | None:
+    """Ignora datos históricos incompletos, no finitos o con identificadores ambiguos."""
+    if not isinstance(item, dict):
+        return None
+    try:
+        original = item["id_lote"]
+        identificador = int(original)
+        cantidad = Decimal(str(item["cantidad"]))
+    except (KeyError, TypeError, ValueError, InvalidOperation, OverflowError):
+        return None
+    if identificador <= 0 or str(original).strip() != str(identificador):
+        return None
+    if not cantidad.is_finite() or cantidad <= 0:
+        return None
+    return identificador, cantidad
+
+
+def buscar_salida(
+    sesion: Session, id_producto: int, id_movimiento: int | None, referencia: str | None
+) -> MovimientoInventario | None:
+    movimiento = None
+    if id_movimiento is not None:
+        movimiento = movimiento_repository.buscar_por_id(sesion, id_movimiento)
+        if movimiento is None:
+            raise NoEncontrado("El movimiento de salida no existe.")
+    elif referencia is not None:
+        movimiento = movimiento_repository.salida_por_referencia(
+            sesion, id_producto, referencia
+        )
+    if movimiento is not None and (
+        movimiento.id_producto != id_producto or movimiento.tipo != "SALIDA"
+    ):
+        raise NoEncontrado("El movimiento de salida no corresponde al producto.")
+    return movimiento

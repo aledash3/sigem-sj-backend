@@ -1,7 +1,7 @@
 """Coordinación de recepciones, reintegros, ajustes y consultas de inventario."""
 
 from datetime import date, datetime, timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.exc import IntegrityError
@@ -40,12 +40,16 @@ from app.services.inventario_movimientos import (
     _lote_unico,
     _movimiento,
     _producto,
+    buscar_salida,
     consumir,
+    descontar_stock,
+    leer_detalle_lote,
 )
 
 # Conservamos la interfaz del módulo al separar las reglas por responsabilidad.
 __all__ = [
     "_asignar_codigo_interno",
+    "_descontar_lotes",
     "_generar_ean13",
     "ajustar",
     "alertas",
@@ -251,23 +255,10 @@ def _devolver_a_lotes(
     for item in detalle:
         if restante <= 0:
             break
-        if not isinstance(item, dict):
+        origen = leer_detalle_lote(item)
+        if origen is None:
             continue
-        try:
-            id_lote_original = item["id_lote"]
-            cantidad_origen = Decimal(str(item["cantidad"]))
-        except (KeyError, TypeError, ValueError, InvalidOperation, OverflowError):
-            continue
-        if isinstance(id_lote_original, bool):
-            continue
-        try:
-            id_lote = int(id_lote_original)
-        except (TypeError, ValueError, OverflowError):
-            continue
-        if str(id_lote_original).strip() != str(id_lote):
-            continue
-        if id_lote <= 0 or not cantidad_origen.is_finite() or cantidad_origen <= 0:
-            continue
+        id_lote, cantidad_origen = origen
         lote = lote_repository.buscar_por_id(sesion, id_lote, bloquear=True)
         if lote is None or lote.id_producto != producto.id:
             continue
@@ -306,19 +297,7 @@ def reintegrar(
         lote.cantidad_disponible += cantidad
         devueltos = [(lote, cantidad)]
     else:
-        movimiento = None
-        if id_movimiento is not None:
-            movimiento = movimiento_repository.buscar_por_id(sesion, id_movimiento)
-            if movimiento is None:
-                raise NoEncontrado("El movimiento de salida no existe.")
-        elif referencia is not None:
-            movimiento = movimiento_repository.salida_por_referencia(
-                sesion, id_producto, referencia
-            )
-        if movimiento is not None and (
-            movimiento.id_producto != id_producto or movimiento.tipo != "SALIDA"
-        ):
-            raise NoEncontrado("El movimiento de salida no corresponde al producto.")
+        movimiento = buscar_salida(sesion, id_producto, id_movimiento, referencia)
         if movimiento is not None:
             if referencia is None:
                 referencia = movimiento.referencia
@@ -348,6 +327,30 @@ def reintegrar(
     )
 
 
+def _entrada_por_ajuste(sesion: Session, producto: Producto, datos: AjusteEntrada) -> int:
+    _validar_caducidad(producto, datos.fecha_caducidad)
+    if producto.stock_actual + datos.cantidad > LIMITE_CANTIDAD:
+        raise ErrorNegocio(f"{producto.nombre}: el stock supera el máximo permitido.")
+    if (
+        datos.codigo_lote is not None
+        and lote_repository.buscar_por_codigo(sesion, producto.id, datos.codigo_lote)
+        is not None
+    ):
+        raise Conflicto("Ya existe un lote con ese código.")
+    lote = LoteCaducidad(
+        id_producto=producto.id,
+        codigo_lote=datos.codigo_lote,
+        cantidad_inicial=datos.cantidad,
+        cantidad_disponible=datos.cantidad,
+        costo_unitario=producto.costo_unitario,
+        fecha_ingreso=_hoy_ecuador(),
+        fecha_caducidad=datos.fecha_caducidad,
+    )
+    lote_repository.guardar(sesion, lote)
+    producto.stock_actual += datos.cantidad
+    return lote.id
+
+
 def ajustar(
     sesion: Session, datos: AjusteEntrada, actor: Usuario
 ) -> tuple[MovimientoInventario, Decimal]:
@@ -360,57 +363,17 @@ def ajustar(
             if not producto.activo:
                 raise Conflicto("No se puede ajustar un producto inactivo.")
             if datos.tipo == "ENTRADA":
-                _validar_caducidad(producto, datos.fecha_caducidad)
-                if producto.stock_actual + datos.cantidad > LIMITE_CANTIDAD:
-                    raise ErrorNegocio(f"{producto.nombre}: el stock supera el máximo permitido.")
-                if (
-                    datos.codigo_lote is not None
-                    and lote_repository.buscar_por_codigo(sesion, producto.id, datos.codigo_lote)
-                    is not None
-                ):
-                    raise Conflicto("Ya existe un lote con ese código.")
-                lote = LoteCaducidad(
-                    id_producto=producto.id,
-                    codigo_lote=datos.codigo_lote,
-                    cantidad_inicial=datos.cantidad,
-                    cantidad_disponible=datos.cantidad,
-                    costo_unitario=producto.costo_unitario,
-                    fecha_ingreso=_hoy_ecuador(),
-                    fecha_caducidad=datos.fecha_caducidad,
-                )
-                lote_repository.guardar(sesion, lote)
-                producto.stock_actual += datos.cantidad
-                movimiento = _movimiento(
-                    sesion,
-                    producto,
-                    actor,
-                    "AJUSTE",
-                    datos.cantidad,
-                    producto.stock_actual,
-                    motivo=datos.motivo,
-                    referencia="AJUSTE",
-                    id_lote=lote.id,
-                )
+                id_lote = _entrada_por_ajuste(sesion, producto, datos)
+                usados = None
+                cantidad = datos.cantidad
             else:
-                if producto.stock_actual < datos.cantidad:
-                    raise Conflicto(
-                        f"{producto.nombre}: stock insuficiente "
-                        f"({producto.stock_actual} disponible, {datos.cantidad} solicitado)."
-                    )
-                usados = _descontar_lotes(sesion, producto.id, datos.cantidad)
-                producto.stock_actual -= datos.cantidad
-                movimiento = _movimiento(
-                    sesion,
-                    producto,
-                    actor,
-                    "AJUSTE",
-                    -datos.cantidad,
-                    producto.stock_actual,
-                    motivo=datos.motivo,
-                    referencia="AJUSTE",
-                    id_lote=_lote_unico(usados),
-                    usados=usados,
-                )
+                cantidad = -datos.cantidad
+                usados = descontar_stock(sesion, producto, datos.cantidad)
+                id_lote = _lote_unico(usados)
+            movimiento = _movimiento(
+                sesion, producto, actor, "AJUSTE", cantidad, producto.stock_actual,
+                motivo=datos.motivo, referencia="AJUSTE", id_lote=id_lote, usados=usados,
+            )
             bitacora_service.registrar(
                 sesion,
                 actor.id,

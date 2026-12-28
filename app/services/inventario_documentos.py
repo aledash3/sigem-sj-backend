@@ -9,6 +9,7 @@ from app.repositories import (
     pedido_repository,
 )
 from app.services.errores import Conflicto, NoEncontrado
+from app.services.pedido_service import validar_detalles_pedido_compra
 
 
 def _recepcion_de_compra(
@@ -43,7 +44,7 @@ def _recepcion_de_compra(
             raise Conflicto(
                 "El pedido tiene facturas asociadas inconsistentes; no se puede recibir."
             )
-        _validar_detalles_pedido_compra(pedido, compra)
+        validar_detalles_pedido_compra(pedido, compra)
     return (
         "COMPRA",
         compra.id,
@@ -69,7 +70,7 @@ def _recepcion_de_pedido(
         raise Conflicto("El pedido tiene más de una factura asociada y no se puede recibir.")
     if compras_pedido:
         compra = compras_pedido[0]
-        _validar_detalles_pedido_compra(pedido, compra)
+        validar_detalles_pedido_compra(pedido, compra)
         return (
             "PEDIDO",
             pedido.id,
@@ -86,14 +87,3 @@ def _recepcion_de_pedido(
             for detalle in pedido.detalles
         ],
     )
-
-
-def _validar_detalles_pedido_compra(pedido, compra) -> None:
-    cantidades_pedido = {
-        detalle.id_producto: Decimal(detalle.cantidad) for detalle in pedido.detalles
-    }
-    cantidades_compra = {
-        detalle.id_producto: Decimal(detalle.cantidad) for detalle in compra.detalles
-    }
-    if cantidades_compra != cantidades_pedido:
-        raise Conflicto("Los productos y cantidades de la factura deben coincidir con el pedido.")
