@@ -59,7 +59,11 @@ class Comprador:
 
 
 def tipo_identificacion(identificacion: str) -> str:
-    """04 RUC, 05 cédula, 07 consumidor final, 06 pasaporte (tabla 6 de la ficha técnica)."""
+    """04 RUC, 05 cédula, 07 consumidor final, 06 pasaporte (tabla 6 de la ficha técnica).
+
+    >>> [tipo_identificacion(x) for x in ("1790012345001", "1710034065", "9999999999999", "AB123")]
+    ['04', '05', '07', '06']
+    """
     if identificacion == CONSUMIDOR_FINAL:
         return "07"
     if identificacion.isdigit() and len(identificacion) == 13:
@@ -70,7 +74,15 @@ def tipo_identificacion(identificacion: str) -> str:
 
 
 def digito_modulo11(numero: str) -> str:
-    """Dígito verificador de la clave de acceso: pesos 2 a 7 de derecha a izquierda."""
+    """Dígito verificador de la clave de acceso: pesos 2 a 7 de derecha a izquierda.
+
+    Ejemplo de la ficha técnica del SRI; si el resultado es 11 se usa 0 y si es 10, 1:
+
+    >>> digito_modulo11("41261533")
+    '6'
+    >>> digito_modulo11("0")
+    '0'
+    """
     suma = sum(int(cifra) * (2 + i % 6) for i, cifra in enumerate(reversed(numero)))
     digito = 11 - suma % 11
     return {11: "0", 10: "1"}.get(digito, str(digito))
@@ -78,6 +90,13 @@ def digito_modulo11(numero: str) -> str:
 
 def clave_acceso(fecha: date, ruc: str, ambiente: str, establecimiento: str, punto_emision: str,
                  secuencial: int, codigo_numerico: str | None = None) -> str:
+    """Clave de acceso de 49 dígitos: fecha, tipo, RUC, ambiente, serie, secuencial, código,
+    tipo de emisión y dígito verificador.
+
+    >>> clave = clave_acceso(date(2026, 12, 12), "1790012345001", "1", "001", "001", 7, "12345678")
+    >>> len(clave), clave[:10], clave[24:39], clave[-1] == digito_modulo11(clave[:48])
+    (49, '1212202601', '001001000000007', True)
+    """
     codigo_numerico = codigo_numerico or f"{random.randint(0, 99_999_999):08d}"
     base = (f"{fecha:%d%m%Y}{CODIGO_FACTURA}{ruc}{ambiente}{establecimiento}{punto_emision}"
             f"{secuencial:09d}{codigo_numerico}{EMISION_NORMAL}")
