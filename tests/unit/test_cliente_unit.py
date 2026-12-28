@@ -6,8 +6,9 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
+from sqlalchemy.exc import IntegrityError
 
-from app.models.cliente import Abono, AplicacionAbono, Fiado
+from app.models.cliente import Abono, AplicacionAbono, Cliente, Fiado
 from app.models.venta import ZONA_ECUADOR
 from app.schemas.cliente_schema import AbonoEntrada, ClienteEntrada
 from app.services import cliente_service as servicio
@@ -154,3 +155,92 @@ def test_mora_se_cuenta_por_dia_local(sesion, dias, mora):
     assert ficha.en_mora is mora
     assert ficha.saldo == 5
     assert ficha.movimientos[0].referencia == 9
+
+
+@pytest.mark.parametrize("existente,error", [(1, Conflicto), (None, IntegrityError)])
+def test_registro_solo_traduce_identificacion_duplicada(sesion, existente, error):
+    sesion.flush.side_effect = IntegrityError("INSERT", {}, Exception("restricción"))
+    sesion.scalar.return_value = existente
+    with pytest.raises(error):
+        servicio.registrar(sesion, DATOS)
+    sesion.rollback.assert_called_once()
+    sesion.commit.assert_not_called()
+
+
+def test_saldo_sin_deudas_es_decimal(sesion):
+    with patch.object(servicio.repo, "pendientes", return_value=[]):
+        saldo = servicio.saldo(sesion, 1)
+    assert isinstance(saldo, Decimal)
+    assert saldo == 0
+
+
+def test_limite_igual_al_saldo_audita_ambos_valores(sesion):
+    limite = Decimal("12.50")
+    with (
+        patch.object(servicio.repo, "pendientes", return_value=[deuda(2, 10), deuda(3, "2.50")]),
+        patch.object(servicio.bitacora_service, "registrar") as registrar,
+    ):
+        cliente = servicio.cambiar_limite(sesion, 1, limite, ACTOR)
+    sesion.get.assert_called_once_with(Cliente, 1, with_for_update=True, populate_existing=True)
+    registrar.assert_called_once_with(
+        sesion,
+        ACTOR.id,
+        "cliente",
+        "LIMITE",
+        {"id": 1, "limite": Decimal(20)},
+        {"id": 1, "limite": limite},
+    )
+    assert cliente.limite == limite
+    sesion.commit.assert_called_once()
+
+
+@pytest.mark.parametrize("fiado", [True, False])
+def test_solo_venta_fiada_bloquea_cliente(sesion, fiado):
+    assert servicio.validar_venta(sesion, 1, fiado) is sesion.get.return_value
+    sesion.get.assert_called_once_with(Cliente, 1, with_for_update=fiado, populate_existing=fiado)
+
+
+def test_reversion_cancela_deuda_una_sola_vez(sesion):
+    fiado = deuda(9, 12)
+    sesion.get.side_effect = [SimpleNamespace(id_cliente=1), sesion.get.return_value, fiado] * 2
+    servicio.revertir_fiado(sesion, 9, ACTOR)
+    assert fiado.anulado and fiado.pendiente == 0
+    with pytest.raises(Conflicto, match="anulado"):
+        servicio.revertir_fiado(sesion, 9, ACTOR)
+    sesion.commit.assert_not_called()
+
+
+def test_historial_consulta_ventas_confirmadas(sesion):
+    desde = date(2026, 1, 1)
+    hasta = date(2026, 1, 31)
+    with patch.object(servicio.repo, "confirmadas") as consulta:
+        ventas = servicio.historial(sesion, 1, desde, hasta)
+    consulta.assert_called_once_with(1, desde, hasta)
+    sesion.scalars.assert_called_once_with(consulta.return_value.order_by.return_value)
+    assert ventas is sesion.scalars.return_value.all.return_value
+
+
+def test_ficha_intercala_abono_y_anulacion_sin_mora(sesion):
+    hoy = datetime(2026, 4, 1, tzinfo=ZONA_ECUADOR)
+    anulada, vigente = deuda(8, 20), deuda(9, 10)
+    anulada.fecha = datetime(2026, 1, 1)
+    anulada.anulado = True
+    anulada.pendiente = Decimal(0)
+    vigente.fecha = hoy - timedelta(days=2)
+    vigente.pendiente = Decimal(6)
+    abono = Abono(id=3, fecha=hoy, monto=Decimal(4))
+    sesion.scalars.side_effect = [SimpleNamespace(all=lambda: [vigente, anulada]), [abono]]
+    with (
+        patch.object(servicio, "ahora_ecuador", return_value=hoy),
+        patch.object(servicio.parametro_service, "valor", side_effect=["5", "20", "4"]),
+        patch.object(servicio.repo, "preferencias", return_value=(True, [], None)) as preferencias,
+    ):
+        ficha = servicio.ficha(sesion, 1)
+    preferencias.assert_called_once_with(sesion, 1, hoy.date(), 20, 4)
+    assert ficha.frecuente and not ficha.en_mora
+    assert ficha.saldo == 6
+    assert [(m.tipo, m.referencia) for m in ficha.movimientos] == [
+        ("ANULADO", 8),
+        ("FIADO", 9),
+        ("ABONO", 3),
+    ]

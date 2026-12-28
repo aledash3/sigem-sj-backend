@@ -41,7 +41,17 @@ def ruc_valido(ruc: str) -> bool:
 
 
 def validar_identificacion(identificacion: str) -> str:
-    """Devuelve la identificación limpia o lanza ValueError con un mensaje para el usuario."""
+    """Devuelve la identificación limpia o lanza ValueError con un mensaje para el usuario.
+
+    >>> validar_identificacion(" 1710034065 ")
+    '1710034065'
+    >>> validar_identificacion("1710034065001")
+    '1710034065001'
+    >>> validar_identificacion("1710034065000")
+    Traceback (most recent call last):
+        ...
+    ValueError: identificacion: debe ser una cédula de 10 dígitos o un RUC de 13 válidos
+    """
     identificacion = identificacion.strip()
     if len(identificacion) == 10 and cedula_valida(identificacion):
         return identificacion
