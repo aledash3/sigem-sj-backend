@@ -10,12 +10,40 @@ La suite verifica reglas de negocio, contratos HTTP y operaciones que involucran
 | --- | --- |
 | Tamaño | Un archivo Python supera 500 líneas físicas, incluidos comentarios y líneas vacías. Se incluyen los scripts y las pruebas. |
 | Complejidad | Ruff detecta una función con complejidad ciclomática superior a 10 o más de 12 ramas, además de sus comprobaciones habituales. |
-| Pruebas unitarias | Se ejecuta menos del 60 % de las líneas o del 60 % de las funciones de `app.services`, o falta una de las mediciones. |
+| Pruebas unitarias | Se ejecuta menos del 60 % de las líneas o de las funciones de `app` o de `app.services`. Ambos alcances se evalúan por separado. |
 | Suite completa | La cobertura de líneas de `app.services` queda por debajo del 70 %. |
 
 El [control de calidad](../scripts/calidad.py) también señala los archivos de más de 300 líneas, las funciones de más de 40 y los cuerpos idénticos de funciones de al menos 11 líneas. Estos avisos ayudan a decidir qué separar o compartir durante la revisión.
 
-El resumen de GitHub Actions muestra la cobertura unitaria por archivo y aplica ambos mínimos al total. Una función cuenta como ejecutada si se cubre al menos una línea ejecutable de su cuerpo. Para comprobar sus resultados y límites hacen falta aserciones específicas.
+El resumen de GitHub Actions muestra la cobertura unitaria por archivo y aplica ambos mínimos a cada alcance. Una función cuenta como ejecutada si se cubre al menos una línea ejecutable de su cuerpo. Para comprobar sus resultados y límites hacen falta aserciones específicas.
+
+## Resultados de la T02.04
+
+En la [versión evaluada](https://github.com/aledash3/sigem-sj-backend/tree/43ccc5e42bb74ccf9e95743e34734c8859674b5b) pasaron localmente 530 pruebas unitarias y ejemplos con Python 3.13. El paso unitario de GitHub Actions muestra el resumen y publica el archivo `cobertura-unitaria.json` de coverage.py en los artefactos de la ejecución.
+
+| Alcance | Funciones y métodos ejecutados | Líneas ejecutadas |
+| --- | ---: | ---: |
+| Toda la aplicación | 271/377 (71,88 %) | 3614/3901 (92,64 %) |
+| Servicios | 174/174 (100 %) | 1875/1877 (99,89 %) |
+| Controladores | 53/76 | 428/451 |
+| Repositorios | 12/84 | 188/397 |
+| Modelos | 5/7 | 388/391 |
+| Esquemas | 17/18 | 615/635 |
+| Archivos de la raíz de app | 10/18 | 120/150 |
+
+El denominador incluye funciones con nombre e instrucciones ejecutables, también las anidadas. La entrada vacía del JSON corresponde al módulo y queda fuera del conteo. La cobertura de funciones indica ejecución de al menos una línea del cuerpo. Para verificar el comportamiento se comprueban también valores, errores y efectos de las operaciones.
+
+Las [pruebas de controladores](../tests/unit/controladores) aíslan los servicios con `unittest.mock`. Las [pruebas de consultas](../tests/unit/test_consultas_aisladas.py) comparan expresiones de SQLAlchemy sin abrir conexiones. Las [pruebas de seguridad](../tests/unit/test_seguridad_unittest.py) usan `unittest.TestCase`. Pytest reúne estos casos y ejecuta los ejemplos de doctest. La suite completa incluye pruebas de integración y se informa por separado.
+
+### Aportes del grupo
+
+| Integrante | Pruebas y revisión |
+| --- | --- |
+| Patricio Proaño | [Configuración, seguridad y catálogo](https://github.com/aledash3/sigem-sj-backend/pull/22) |
+| David Cruz | [Caja y Reportes](https://github.com/aledash3/sigem-sj-backend/pull/23), [calidad](https://github.com/aledash3/sigem-sj-backend/pull/25) y [cobertura global](https://github.com/aledash3/sigem-sj-backend/commit/7b5a45f) |
+| Alan España | [Inventario, etiquetas, pedidos y compras](https://github.com/aledash3/sigem-sj-backend/pull/24) |
+| Antony Cajamarca | [Ventas, promociones y comprobantes](https://github.com/aledash3/sigem-sj-backend/pull/26) |
+| Hugo Saldarriaga | [Clientes y reversión de operaciones ante fallos de auditoría](https://github.com/aledash3/sigem-sj-backend/pull/27) |
 
 ## Resultados de referencia
 
@@ -43,8 +71,8 @@ uv sync --locked
 uv run --locked ruff check app tests scripts
 uv run --locked python -m pytest -q scripts/test_calidad.py
 uv run --locked python scripts/calidad.py
-uv run --locked python -m pytest -q tests/unit tests/test_venta_calculo.py --doctest-modules app/services/venta_calculo.py --cov=app.services --cov-report=term-missing --cov-report=json:.coverage-unit.json
-uv run --locked python scripts/calidad.py --cobertura .coverage-unit.json
+uv run --locked python -m pytest -q tests/unit tests/test_venta_calculo.py --doctest-modules app/services/venta_calculo.py app/services/identificacion.py --cov=app --cov-report=term-missing --cov-report=json:cobertura-unitaria.json
+uv run --locked python scripts/calidad.py --cobertura cobertura-unitaria.json
 uv run --locked python -m pytest -q tests --cov=app.services --cov-report=term-missing --cov-fail-under=70
 ```
 

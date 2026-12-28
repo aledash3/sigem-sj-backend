@@ -70,7 +70,7 @@ flowchart LR
 
 ## Pruebas y calidad
 
-El [CI](docs/pruebas.md#controles-del-ci) comprueba tamaño, complejidad y cobertura. Las pruebas unitarias deben cubrir el 60 % de las líneas y de las funciones de servicios. La suite completa debe cubrir el 70 % de las líneas.
+El [CI](docs/pruebas.md#controles-del-ci) comprueba tamaño, complejidad y cobertura. Las pruebas unitarias deben cubrir como mínimo el 60 % de las líneas y de las funciones, tanto en toda la aplicación como en servicios. La suite completa debe cubrir el 70 % de las líneas.
 
 Consulta cómo [reproducir el CI localmente](docs/pruebas.md#ejecución-local). Con la API en ejecución puedes verificar la aplicación dentro del contenedor.
 
@@ -79,7 +79,9 @@ docker compose exec api ruff check app tests
 docker compose exec api python -m pytest -q --cov=app.services --cov-fail-under=70
 ```
 
-Tras integrar el [PR #20](https://github.com/aledash3/sigem-sj-backend/pull/20), el [CI de `main`](https://github.com/aledash3/sigem-sj-backend/actions/runs/49163029607) registró **222 pruebas aprobadas** y **96,81 % de cobertura** en servicios. Los [casos de concurrencia](docs/pruebas.md#concurrencia-en-postgresql) requieren una conexión de prueba adicional.
+**T02.04** · [Resultados y contribuciones](docs/pruebas.md#resultados-de-la-t0204). En la medición local pasaron 530 pruebas unitarias y ejemplos. Se ejecutaron 271 de 377 funciones de la aplicación (71,88 %) y las 174 funciones de servicios.
+
+Como referencia histórica, tras integrar el [PR #20](https://github.com/aledash3/sigem-sj-backend/pull/20), el [CI de `main`](https://github.com/aledash3/sigem-sj-backend/actions/runs/49163029607) registró **222 pruebas aprobadas** y **96,81 % de cobertura** en servicios. Los [casos de concurrencia](docs/pruebas.md#concurrencia-en-postgresql) requieren una conexión de prueba adicional.
 
 ## Documentación
 
@@ -95,7 +97,7 @@ Tras integrar el [PR #20](https://github.com/aledash3/sigem-sj-backend/pull/20),
 
 ## Equipo
 
-**Ingeniería de Software · Grupo 01 · T02_03**
+**Ingeniería de Software · Grupo 01 · T02.04**
 
 | Integrante | Responsabilidad | GitHub |
 | --- | --- | --- |
