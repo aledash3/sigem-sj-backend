@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.calidad import evaluar_cobertura, revisar_archivos
+from scripts.calidad import evaluar_alcance, evaluar_cobertura, revisar_archivos
 
 
 @pytest.fixture(autouse=True)
@@ -39,8 +39,30 @@ def test_umbrales_independientes(lineas, funciones, valido):
     reporte = {
         "files": {str(Path("app/services/demo.py")): {"functions": datos, "summary": resumen}}
     }
-    assert evaluar_cobertura(reporte) is valido
+    assert evaluar_alcance(reporte, "app/services/", "servicios") is valido
 
 
 def test_sin_datos_no_se_aprueba():
     assert not evaluar_cobertura({"files": {}})
+
+
+def modulo(ejecutadas):
+    return {
+        "summary": {"num_statements": 10, "covered_lines": 10},
+        "functions": {
+            f"f{i}": {"summary": {"num_statements": 1, "covered_lines": int(i < ejecutadas)}}
+            for i in range(5)
+        },
+    }
+
+
+@pytest.mark.parametrize("servicios,otras,valido", [
+    (5, 0, False), (2, 5, False), (3, 3, True), (5, 1, True),
+])
+def test_minimos_global_y_de_servicios_son_independientes(servicios, otras, valido):
+    archivos = {"app/services/a.py": modulo(servicios), "app/controllers/b.py": modulo(otras)}
+    assert evaluar_cobertura({"files": archivos}) is valido
+
+
+def test_reporte_limitado_a_servicios_es_insuficiente():
+    assert not evaluar_cobertura({"files": {"app/services/a.py": modulo(5)}})

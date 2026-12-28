@@ -41,16 +41,16 @@ def revisar_archivos(archivos):
     return valido
 
 
-def evaluar_cobertura(reporte):
+def evaluar_alcance(reporte, prefijo, titulo):
     cubiertas = lineas = ejecutadas = funciones = 0
     filas = [
-        "## Cobertura unitaria de servicios",
+        f"## Cobertura unitaria de {titulo}",
         "",
         "| Archivo | Líneas cubiertas | Funciones ejecutadas |",
         "|---|---:|---:|",
     ]
     for ruta, datos in sorted(reporte["files"].items()):
-        if not ruta.replace("\\", "/").startswith("app/services/"):
+        if not ruta.replace("\\", "/").startswith(prefijo):
             continue
         resumen = datos["summary"]
         activas = [
@@ -63,12 +63,12 @@ def evaluar_cobertura(reporte):
         lineas += resumen["num_statements"]
         cubiertas += resumen["covered_lines"]
         filas.append(
-            f"| {Path(ruta).name} | {resumen['covered_lines']}/{resumen['num_statements']} "
+            f"| {ruta} | {resumen['covered_lines']}/{resumen['num_statements']} "
             f"| {sum(activas)}/{len(activas)} |"
         )
 
     if not lineas or not funciones:
-        print("::error::Falta la medición de líneas o funciones de app.services.")
+        print(f"::error::Falta la medición de líneas o funciones de {titulo}.")
         return False
     filas.append(
         f"| **Total** | {cubiertas}/{lineas} ({cubiertas / lineas:.2%}) "
@@ -85,6 +85,16 @@ def evaluar_cobertura(reporte):
         )
         return False
     return True
+
+
+def evaluar_cobertura(reporte):
+    rutas = [ruta.replace('\\', "/") for ruta in reporte["files"]]
+    if not any(r.startswith("app/") and not r.startswith("app/services/") for r in rutas):
+        print("::error::Se requiere medir toda la aplicación con --cov=app.")
+        return False
+    global_valida = evaluar_alcance(reporte, "app/", "toda la aplicación")
+    servicios_validos = evaluar_alcance(reporte, "app/services/", "servicios")
+    return global_valida and servicios_validos
 
 
 def main():

@@ -34,6 +34,10 @@ David Cruz utilizó Codex para revisar el código integrado en `desarrollo`, div
 
 El trabajo original corresponde a Patricio Proaño (Configuración), Antony Cajamarca (Ventas), Hugo Saldarriaga (Clientes), Alan España (Proveedores e Inventario) y David Cruz (Caja, Reportes e integración continua). El historial conserva la autoría de cada contribución.
 
+En la ampliación de cobertura, David Cruz utilizó Codex para proponer y ejecutar pruebas aisladas de controladores, consultas y fechas. La revisión de [Caja](../tests/unit/test_caja_unit.py) detectó que verificar únicamente el monto permitiría confundir un abono con una venta. En una copia temporal, sustituir `ABONO` por `VENTA` hizo fallar la comprobación del tipo de movimiento. Al restaurar el código la prueba pasó.
+
+Para la T02.04 cada integrante registra en su anexo individual las interacciones utilizadas, con la herramienta, el prompt, la respuesta y la revisión crítica. Debe identificar la prueba asistida y explicar en un máximo de 100 palabras qué error detecta y qué se corrigió.
+
 ## Anexo individual de la T02_03
 
 El registro público resume el trabajo del grupo. Cada estudiante documenta **cada interacción utilizada** en el anexo de su PDF individual y presenta al menos un fragmento de código elaborado con apoyo de IA.
