@@ -27,7 +27,7 @@ El administrador gestiona los usuarios y el catálogo. Cualquier sesión puede c
 
 ## Proveedores
 
-**RF-PROV-01 a 06** · [Issue #2](https://github.com/aledash3/sigem-sj-backend/issues/2) · [PR #15](https://github.com/aledash3/sigem-sj-backend/pull/15) · [Pruebas](../tests/test_proveedor.py)
+**RF-PROV-01 a 06** · [Issue #2](https://github.com/aledash3/sigem-sj-backend/issues/2) · [PR #15](https://github.com/aledash3/sigem-sj-backend/pull/15) · [Pruebas](../tests/proveedor)
 
 El administrador y el bodeguero gestionan proveedores, pedidos y compras. Cualquier sesión puede consultarlos. Solo el administrador confirma pagos.
 
@@ -45,7 +45,7 @@ El administrador y el bodeguero gestionan proveedores, pedidos y compras. Cualqu
 
 ## Inventario
 
-**RF-INV-01 a 08** · [Issue #3](https://github.com/aledash3/sigem-sj-backend/issues/3) · [PR #16](https://github.com/aledash3/sigem-sj-backend/pull/16) · [Pruebas](../tests/test_inventario.py)
+**RF-INV-01 a 08** · [Issue #3](https://github.com/aledash3/sigem-sj-backend/issues/3) · [PR #16](https://github.com/aledash3/sigem-sj-backend/pull/16) · [Pruebas](../tests/inventario)
 
 El administrador y el bodeguero reciben mercancía y generan etiquetas. Cualquier sesión puede consultar lotes, alertas y kardex. Solo el administrador registra ajustes manuales.
 

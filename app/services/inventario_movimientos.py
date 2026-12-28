@@ -1,0 +1,104 @@
+"""Descuento FEFO y registro de movimientos en la transacción del llamador."""
+
+from decimal import Decimal
+
+from sqlalchemy.orm import Session
+
+from app.models.inventario import LoteCaducidad, MovimientoInventario
+from app.models.producto import Producto
+from app.models.usuario import Usuario
+from app.repositories import (
+    lote_repository,
+    movimiento_repository,
+    producto_repository,
+)
+from app.services.errores import Conflicto, ErrorNegocio, NoEncontrado
+
+
+def _producto(sesion: Session, id_producto: int) -> Producto:
+    producto = producto_repository.buscar_por_id_bloqueado(sesion, id_producto)
+    if producto is None:
+        raise NoEncontrado("El producto no existe.")
+    return producto
+
+
+def _movimiento(
+    sesion: Session,
+    producto: Producto,
+    actor: Usuario,
+    tipo: str,
+    cantidad: Decimal,
+    saldo: Decimal,
+    motivo: str | None = None,
+    referencia: str | None = None,
+    id_lote: int | None = None,
+    usados: list[tuple[LoteCaducidad, Decimal]] | None = None,
+) -> MovimientoInventario:
+    movimiento = MovimientoInventario(
+        id_producto=producto.id,
+        id_usuario=actor.id,
+        id_lote=id_lote,
+        tipo=tipo,
+        cantidad=cantidad,
+        saldo=saldo,
+        motivo=motivo,
+        referencia=referencia,
+        detalle_lotes=(
+            [{"id_lote": lote.id, "cantidad": str(cantidad_lote)} for lote, cantidad_lote in usados]
+            if usados
+            else None
+        ),
+    )
+    movimiento_repository.guardar(sesion, movimiento)
+    return movimiento
+
+
+def _descontar_lotes(
+    sesion: Session, id_producto: int, cantidad: Decimal
+) -> list[tuple[LoteCaducidad, Decimal]]:
+    """Consume los lotes que vencen antes y devuelve cuánto salió de cada uno."""
+    restante = cantidad
+    usados: list[tuple[LoteCaducidad, Decimal]] = []
+    for lote in lote_repository.disponibles_fefo(sesion, id_producto):
+        if restante <= 0:
+            break
+        usado = min(lote.cantidad_disponible, restante)
+        lote.cantidad_disponible -= usado
+        restante -= usado
+        usados.append((lote, usado))
+    return usados
+
+
+def _lote_unico(usados: list[tuple[LoteCaducidad, Decimal]]) -> int | None:
+    return usados[0][0].id if len(usados) == 1 else None
+
+
+def consumir(
+    sesion: Session,
+    id_producto: int,
+    cantidad: Decimal,
+    actor: Usuario,
+    referencia: str | None = None,
+) -> MovimientoInventario:
+    """Contrato para Ventas: descuenta lotes FEFO dentro de la transacción de la venta."""
+    if cantidad <= 0:
+        raise ErrorNegocio("La cantidad de salida debe ser mayor que cero.")
+    producto = _producto(sesion, id_producto)
+    if producto.stock_actual < cantidad:
+        raise Conflicto(
+            f"{producto.nombre}: stock insuficiente "
+            f"({producto.stock_actual} disponible, {cantidad} solicitado)."
+        )
+    usados = _descontar_lotes(sesion, id_producto, cantidad)
+    producto.stock_actual -= cantidad
+    return _movimiento(
+        sesion,
+        producto,
+        actor,
+        "SALIDA",
+        -cantidad,
+        producto.stock_actual,
+        referencia=referencia,
+        id_lote=_lote_unico(usados),
+        usados=usados,
+    )

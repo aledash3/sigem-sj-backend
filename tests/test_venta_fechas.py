@@ -23,7 +23,7 @@ async def test_ventas_en_cambio_de_mes(cliente, admin, cajero, comprador, motor,
         datetime(2026, 2, 1, 2, 30, tzinfo=ZONA_ECUADOR),
     ]
     for i, instante in enumerate(instantes):
-        monkeypatch.setattr(venta_service, "ahora_ecuador", lambda: instante)
+        monkeypatch.setattr(venta_service, "ahora_ecuador", lambda fecha=instante: fecha)
         datos = venta(f"hora-{i}", [(producto["id"], 1)], id_turno=turno["id"], id_cliente=comprador["id"])
         respuesta = await cliente.post(RUTA, headers=cajero, json=datos)
         assert respuesta.status_code == 201, respuesta.text
@@ -34,8 +34,8 @@ async def test_ventas_en_cambio_de_mes(cliente, admin, cajero, comprador, motor,
         historial = db.scalars(cliente_repository.confirmadas(comprador["id"], dia, dia))
         assert sorted(v.id_origen for v in ventas) == ["hora-1", "hora-2"]
         assert {v.id for v in historial} == {v.id for v in ventas}
-        assert reporte_service.diario(db, dia).totales["total"] == Decimal("20")
-        assert reporte_service.mensual(db, 2026, 1).totales["total"] == Decimal("10")
+        assert reporte_service.diario(db, dia).totales["total"] == Decimal(20)
+        assert reporte_service.mensual(db, 2026, 1).totales["total"] == Decimal(10)
         franjas = reporte_service.horarios(db, dia, dia).secciones["Franjas horarias"]
         assert [f["franja"] for f in franjas] == ["00:00 - 00:59", "02:00 - 02:59"]
         assert "01/02/2026 02:30" in venta_service.ticket(db, ventas[0].id)

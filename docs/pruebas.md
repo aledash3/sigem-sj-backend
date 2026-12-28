@@ -72,7 +72,7 @@ uv run --locked python -m pytest -q tests/test_cliente_concurrencia.py tests/tes
 En otra sesión con `TEST_DATABASE_URL` definida, ejecuta el grupo de PostgreSQL 18.
 
 ```bash
-uv run --locked python -m pytest -q tests/test_proveedor.py tests/test_inventario.py
+uv run --locked python -m pytest -q tests/proveedor tests/inventario
 ```
 
 Cada caso usa un esquema con nombre único y lo elimina al finalizar. El [flujo de CI](../.github/workflows/ci.yml) muestra cómo se separan ambas ejecuciones.
