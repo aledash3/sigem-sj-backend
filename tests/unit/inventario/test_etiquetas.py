@@ -1,4 +1,4 @@
-"""Pruebas unitarias aisladas de etiquetas de góndola (sin base de datos)."""
+"""Etiquetas de góndola y asignación de códigos para impresión."""
 
 from decimal import Decimal
 from io import BytesIO
@@ -10,8 +10,10 @@ from reportlab.graphics.barcode.code128 import Code128
 from reportlab.graphics.shapes import Drawing
 from reportlab.lib.units import mm
 
-from app.schemas.inventario_schema import EtiquetaRespuesta
-from app.services import etiqueta_service
+from app.schemas.inventario_schema import EtiquetaEntrada, EtiquetaRespuesta
+from app.services import etiqueta_service, inventario_service
+from app.services.errores import Conflicto, NoEncontrado
+from tests.unit.inventario.helpers import ACTOR, por_id, producto
 
 EAN_VALIDO = "2000000000015"
 
@@ -32,9 +34,6 @@ def _etiqueta(
     )
 
 
-# ----------------------------------------------------------------- _ean13_valido
-
-
 def test_ean13_valido():
     assert etiqueta_service._ean13_valido(EAN_VALIDO) is True
     assert etiqueta_service._ean13_valido("4006381333931") is True
@@ -47,16 +46,13 @@ def test_ean13_valido():
         "123",
         "20000000000150",
         "20000000000A5",
-        "2000000000016",  # dígito verificador incorrecto
+        "2000000000016",
         "1234567890123",
         "abcdefghijklm",
     ],
 )
 def test_ean13_invalido(codigo):
     assert etiqueta_service._ean13_valido(codigo) is False
-
-
-# ---------------------------------------------------------------- _codigo_barras
 
 
 def test_codigo_barras_ean13():
@@ -80,7 +76,7 @@ def test_codigo_barras_ean13():
 
 
 def test_codigo_barras_code128():
-    codigo = "7861234567890"  # trece dígitos, pero no es un EAN-13 válido
+    codigo = "7861234567890"
     with (
         patch.object(etiqueta_service, "createBarcodeDrawing") as crear_ean,
         patch.object(etiqueta_service.code128, "Code128") as crear_code128,
@@ -108,9 +104,6 @@ def test_codigo_barras_real():
     assert respaldo.value == "7861234567890"
 
 
-# ----------------------------------------------------------------------- _celda
-
-
 def test_celda_escapa_html():
     etiqueta = _etiqueta(nombre="Leche <b>1 L</b> & Cía", precio="1.10")
 
@@ -122,9 +115,6 @@ def test_celda_escapa_html():
     assert "<b>1 L</b>" not in texto
     assert "$1.10" in texto
     assert "IVA incluido" in texto
-
-
-# ------------------------------------------------------------------------- pdf
 
 
 def test_pdf_respeta_las_copias():
@@ -156,7 +146,6 @@ def test_pdf_respeta_las_copias():
 
 
 def test_pdf_rellena_filas():
-    # Cuatro celdas en una tabla de tres columnas: la segunda fila queda incompleta.
     etiquetas = [_etiqueta(id_producto=1, copias=2), _etiqueta(id_producto=2, copias=2)]
 
     contenido = etiqueta_service.pdf(etiquetas)
@@ -165,3 +154,103 @@ def test_pdf_rellena_filas():
     lector = PdfReader(BytesIO(contenido))
     texto = "\n".join(pagina.extract_text() for pagina in lector.pages)
     assert texto.count("IVA incluido") == 4
+
+
+def test_etiquetas_devuelve_datos_y_asigna_faltante(sesion, productos, bitacora):
+    leche = producto(
+        id_producto=1,
+        nombre="Leche",
+        codigo_barras="2000000000015",
+        precio_venta=Decimal("1.10"),
+    )
+    pan = producto(
+        id_producto=2,
+        nombre="Pan",
+        codigo_barras=None,
+        precio_venta=Decimal("0.50"),
+        codigo_interno="P02",
+    )
+    productos.buscar_por_id_bloqueado.side_effect = por_id({1: leche, 2: pan})
+    productos.buscar_por_codigo_barras.return_value = None
+    datos = EtiquetaEntrada(id_productos=[1, 2], copias=3)
+
+    etiquetas = inventario_service.etiquetas(sesion, datos, ACTOR)
+
+    assert len(etiquetas) == 2
+    assert etiquetas[0].id_producto == 1
+    assert etiquetas[0].nombre == "Leche"
+    assert etiquetas[0].codigo_barras == "2000000000015"
+    assert etiquetas[0].precio == Decimal("1.10")
+    assert etiquetas[0].copias == 3
+    generado = inventario_service._generar_ean13(2)
+    assert etiquetas[1].id_producto == 2
+    assert etiquetas[1].nombre == "Pan"
+    assert etiquetas[1].codigo_barras == generado
+    assert etiquetas[1].precio == Decimal("0.50")
+    assert etiquetas[1].copias == 3
+    assert pan.codigo_barras == generado
+    assert leche.codigo_barras == "2000000000015"
+    productos.buscar_por_codigo_barras.assert_called_once_with(sesion, generado)
+    sesion.flush.assert_called_once_with()
+    bitacora.registrar.assert_called_once_with(
+        sesion,
+        5,
+        "producto",
+        "ASIGNAR_CODIGO_BARRAS",
+        {"id": 2, "codigo_barras": None},
+        {"id": 2, "codigo_barras": generado},
+    )
+    sesion.commit.assert_called_once_with()
+    sesion.rollback.assert_not_called()
+
+
+def test_etiquetas_producto_inexistente(sesion, productos):
+    productos.buscar_por_id_bloqueado.return_value = None
+    with pytest.raises(NoEncontrado, match="producto no existe"):
+        inventario_service.etiquetas(
+            sesion, EtiquetaEntrada(id_productos=[1], copias=1), ACTOR
+        )
+
+    sesion.rollback.assert_called_once_with()
+    sesion.commit.assert_not_called()
+
+
+def test_etiquetas_producto_inactivo(sesion, productos, bitacora):
+    productos.buscar_por_id_bloqueado.return_value = producto(activo=False)
+    with pytest.raises(Conflicto, match="producto está inactivo"):
+        inventario_service.etiquetas(
+            sesion, EtiquetaEntrada(id_productos=[1], copias=1), ACTOR
+        )
+
+    bitacora.registrar.assert_not_called()
+    sesion.rollback.assert_called_once_with()
+    sesion.commit.assert_not_called()
+
+
+def test_etiquetas_codigo_duplicado(sesion, codigo_duplicado, bitacora):
+    generado = inventario_service._generar_ean13(7)
+    producto_actual = codigo_duplicado(generado)
+
+    with pytest.raises(Conflicto, match="Ya existe un producto con ese código de barras"):
+        inventario_service.etiquetas(
+            sesion, EtiquetaEntrada(id_productos=[7], copias=2), ACTOR
+        )
+
+    assert producto_actual.codigo_barras is None
+    bitacora.registrar.assert_not_called()
+    sesion.flush.assert_not_called()
+    sesion.commit.assert_not_called()
+    sesion.rollback.assert_called_once_with()
+    sesion.refresh.assert_not_called()
+
+
+def test_etiquetas_error_integridad(sesion, conflicto_codigo_barras, bitacora):
+    with pytest.raises(Conflicto, match="Ya existe un producto con ese código de barras"):
+        inventario_service.etiquetas(
+            sesion, EtiquetaEntrada(id_productos=[7], copias=2), ACTOR
+        )
+
+    bitacora.registrar.assert_called_once()
+    sesion.commit.assert_not_called()
+    sesion.rollback.assert_called_once_with()
+    sesion.refresh.assert_not_called()
