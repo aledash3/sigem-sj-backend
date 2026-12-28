@@ -70,7 +70,9 @@ flowchart LR
 
 ## Pruebas y calidad
 
-Con la API en ejecución puedes verificar el proyecto dentro del contenedor.
+El [CI](docs/pruebas.md#controles-del-ci) comprueba tamaño, complejidad y cobertura. Las pruebas unitarias deben cubrir el 60 % de las líneas y de las funciones de servicios. La suite completa debe cubrir el 70 % de las líneas.
+
+Consulta cómo [reproducir el CI localmente](docs/pruebas.md#ejecución-local). Con la API en ejecución puedes verificar la aplicación dentro del contenedor.
 
 ```bash
 docker compose exec api ruff check app tests

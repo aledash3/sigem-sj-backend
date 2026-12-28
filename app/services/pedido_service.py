@@ -1,4 +1,5 @@
 from datetime import date
+from decimal import Decimal
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -92,3 +93,14 @@ def cambiar_estado(
         )
     sesion.refresh(pedido)
     return pedido
+
+
+def validar_detalles_pedido_compra(pedido, compra) -> None:
+    cantidades_pedido = {
+        detalle.id_producto: Decimal(detalle.cantidad) for detalle in pedido.detalles
+    }
+    cantidades_compra = {
+        detalle.id_producto: Decimal(detalle.cantidad) for detalle in compra.detalles
+    }
+    if cantidades_compra != cantidades_pedido:
+        raise Conflicto("Los productos y cantidades de la factura deben coincidir con el pedido.")

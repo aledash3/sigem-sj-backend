@@ -101,6 +101,8 @@ def cambiar_precio(sesion: Session, id_producto: int, precio: Decimal, actor: Us
 def desactivar(sesion: Session, id_producto: int, actor: Usuario) -> Producto:
     with transaccion(sesion):
         producto = obtener(sesion, id_producto)
+        if not producto.activo:
+            return producto
         producto.activo = False
         bitacora_service.registrar(sesion, actor.id, "producto", "DESACTIVAR",
                                    {"id": producto.id, "activo": True}, {"id": producto.id, "activo": False})

@@ -91,6 +91,8 @@ def desactivar(sesion: Session, id_usuario: int, actor: Usuario) -> Usuario:
         usuario = obtener(sesion, id_usuario)
         if usuario.id == actor.id:
             raise ErrorNegocio("No puede desactivar su propia cuenta.")
+        if not usuario.activo:
+            return usuario
         usuario.activo = False
         bitacora_service.registrar(sesion, actor.id, "usuario", "DESACTIVAR", {"id": usuario.id, "activo": True},
                                    {"id": usuario.id, "activo": False})

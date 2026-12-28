@@ -154,41 +154,52 @@ def test_mover_registra_movimiento_en_turno_abierto():
     sesion.commit.assert_called_once()
 
 
-def test_registrar_venta_y_abono_validaciones_y_duplicado():
+@pytest.fixture
+def cobros():
+    with (
+        patch.object(caja_service.repositorio, "buscar", return_value=_turno_obj(4)),
+        patch.object(caja_service.repositorio, "guardar") as guardar,
+    ):
+        yield guardar
+
+
+def test_venta_qr_conserva_medio_y_origen(cobros):
     sesion = MagicMock()
-    turno = _turno_obj(id_turno=4, id_usuario=10)
-    actor = _actor(10)
+    caja_service.registrar_venta(sesion, 4, _actor(), 101, Decimal("12.34"), "QR")
+    cobros.assert_called_once()
+    mov = cobros.call_args.args[1]
+    assert (mov.tipo, mov.medio_pago, mov.id_origen) == ("VENTA", "QR", "101")
+    assert (mov.id_turno, mov.monto) == (4, Decimal("12.34"))
+    sesion.commit.assert_not_called()
 
-    with (
-        patch("app.services.caja_service.repositorio.buscar", return_value=turno),
-        patch("app.services.caja_service.repositorio.guardar") as guardar_mock,
-    ):
-        caja_service.registrar_venta(sesion, 4, actor, 101, Decimal("12.34"), "QR")
-        caja_service.registrar_abono(sesion, 4, actor, "abono-1", Decimal("5.00"))
-        assert guardar_mock.call_count == 2
-        sesion.commit.assert_not_called()
 
-        with pytest.raises(ErrorNegocio, match="identificador"):
-            caja_service.registrar_venta(sesion, 4, actor, "   ", Decimal("1.00"), "EFECTIVO")
+def test_abono_se_registra_como_ingreso_de_efectivo(cobros):
+    sesion = MagicMock()
+    caja_service.registrar_abono(sesion, 4, _actor(), "abono-1", Decimal("5.00"))
+    cobros.assert_called_once()
+    mov = cobros.call_args.args[1]
+    assert (mov.tipo, mov.medio_pago, mov.id_origen) == ("ABONO", "EFECTIVO", "abono-1")
+    assert (mov.id_turno, mov.monto) == (4, Decimal("5.00"))
+    sesion.commit.assert_not_called()
 
-        with pytest.raises(ErrorNegocio, match="identificador"):
-            caja_service.registrar_venta(sesion, 4, actor, "x" * 65, Decimal("1.00"), "EFECTIVO")
 
-        with pytest.raises(ErrorNegocio, match="Medio de pago"):
-            caja_service.registrar_venta(sesion, 4, actor, 1, Decimal("1.00"), "BITCOIN")
+@pytest.mark.parametrize("origen,medio,monto,error", [
+    ("   ", "EFECTIVO", "1", "identificador"),
+    ("x" * 65, "EFECTIVO", "1", "identificador"),
+    ("1", "BITCOIN", "1", "Medio de pago"),
+    *(("1", "EFECTIVO", valor, "monto") for valor in ("0", "-1", "1.234", "NaN")),
+])
+def test_venta_invalida_no_guarda(cobros, origen, medio, monto, error):
+    with pytest.raises(ErrorNegocio, match=error):
+        caja_service.registrar_venta(MagicMock(), 4, _actor(), origen, Decimal(monto), medio)
+    cobros.assert_not_called()
 
-        for monto_malo in (Decimal(0), Decimal("-1.00"), Decimal("1.234"), Decimal("NaN")):
-            with pytest.raises(ErrorNegocio, match="monto"):
-                caja_service.registrar_venta(sesion, 4, actor, 1, monto_malo, "EFECTIVO")
 
-    with (
-        patch("app.services.caja_service.repositorio.buscar", return_value=turno),
-        patch(
-            "app.services.caja_service.repositorio.guardar",
-            side_effect=_integrity_error("uq_caja_origen"),
-        ),pytest.raises(Conflicto, match="ya se registró")
-    ):
-        caja_service.registrar_venta(sesion, 4, actor, 101, Decimal("10.00"), "EFECTIVO")
+@pytest.mark.parametrize("detalle,excepcion", [("uq_caja_origen", Conflicto), ("otro", IntegrityError)])
+def test_solo_un_origen_duplicado_es_conflicto(cobros, detalle, excepcion):
+    cobros.side_effect = _integrity_error(detalle)
+    with pytest.raises(excepcion):
+        caja_service.registrar_venta(MagicMock(), 4, _actor(), 101, Decimal(10), "EFECTIVO")
 
 
 def test_registrar_anulacion_venta():
@@ -220,40 +231,36 @@ def test_registrar_anulacion_venta():
         assert mov.id_origen == "anulacion-55"
 
 
-def test_cerrar_turno_exacto_y_con_diferencia():
-    sesion = MagicMock()
-    actor = _actor(10)
-    turno = _turno_obj(id_turno=6, id_usuario=10, monto_inicial=Decimal("50.00"))
-
+@pytest.fixture
+def arqueo():
     with (
-        patch("app.services.caja_service.repositorio.buscar", return_value=turno),
-        patch("app.services.caja_service.repositorio.totales_por_turno", return_value=[]),
-        patch("app.services.caja_service.bitacora_service.registrar") as bitacora_mock,
+        patch.object(caja_service.repositorio, "buscar", return_value=_turno_obj(6)),
+        patch.object(caja_service.repositorio, "totales_por_turno", return_value=[]),
+        patch.object(caja_service.bitacora_service, "registrar") as bitacora,
     ):
-        with pytest.raises(ErrorNegocio, match="Justifique"):
-            caja_service.cerrar(
-                sesion,
-                6,
-                actor,
-                Arqueo(
-                    efectivo_contado=Decimal("45.00"),
-                    transferencias_verificadas=Decimal("0.00"),
-                    observacion=None,
-                ),
-            )
+        yield bitacora
 
-        cierre = caja_service.cerrar(
-            sesion,
-            6,
-            actor,
-            Arqueo(
-                efectivo_contado=Decimal("50.00"),
-                transferencias_verificadas=Decimal("0.00"),
-                observacion=None,
-            ),
-        )
 
+def test_cierre_sin_justificar_revierte(arqueo):
+    sesion = MagicMock()
+    datos = Arqueo(efectivo_contado=45, transferencias_verificadas=0)
+    with pytest.raises(ErrorNegocio, match="Justifique"):
+        caja_service.cerrar(sesion, 6, _actor(), datos)
+    arqueo.assert_not_called()
+    sesion.rollback.assert_called_once()
+    sesion.commit.assert_not_called()
+
+
+@pytest.mark.parametrize("contado,nota,diferencia", [(50, None, 0), (45, "Faltante", -5), (51, "Sobra", 1)])
+def test_cierre_registra_diferencia_y_observacion(arqueo, contado, nota, diferencia):
+    sesion = MagicMock()
+    datos = Arqueo(efectivo_contado=contado, transferencias_verificadas=0, observacion=nota)
+    cierre = caja_service.cerrar(sesion, 6, _actor(), datos)
     assert cierre.estado == "CERRADO"
-    assert cierre.diferencia == Decimal("0.00")
-    bitacora_mock.assert_called_once()
+    assert cierre.diferencia == Decimal(diferencia)
+    arqueo.assert_called_once()
+    anterior, nuevo = arqueo.call_args.args[-2:]
+    assert anterior["estado"] == "ABIERTO"
+    assert nuevo["diferencia"] == diferencia
+    assert nuevo["observacion"] == nota
     sesion.commit.assert_called_once()
