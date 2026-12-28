@@ -4,7 +4,22 @@
 
 La suite verifica reglas de negocio, contratos HTTP y operaciones que involucran varios módulos. [GitHub Actions](https://github.com/aledash3/sigem-sj-backend/actions/workflows/ci.yml) ejecuta tres controles en paralelo en los PR hacia `desarrollo` y `main`, y en cada actualización de esas ramas.
 
+## Controles del CI
+
+| Control | Qué hace fallar el CI |
+| --- | --- |
+| Tamaño | Un archivo Python supera 500 líneas físicas, incluidos comentarios y líneas vacías. Se incluyen los scripts y las pruebas. |
+| Complejidad | Ruff detecta una función con complejidad ciclomática superior a 10 o más de 12 ramas, además de sus comprobaciones habituales. |
+| Pruebas unitarias | Se ejecuta menos del 60 % de las líneas o del 60 % de las funciones de `app.services`, o falta una de las mediciones. |
+| Suite completa | La cobertura de líneas de `app.services` queda por debajo del 70 %. |
+
+El [control de calidad](../scripts/calidad.py) también señala los archivos de más de 300 líneas, las funciones de más de 40 y los cuerpos idénticos de funciones de al menos 11 líneas. Estos avisos ayudan a decidir qué separar o compartir durante la revisión.
+
+El resumen de GitHub Actions muestra la cobertura unitaria por archivo y aplica ambos mínimos al total. Una función cuenta como ejecutada si se cubre al menos una línea ejecutable de su cuerpo. Para comprobar sus resultados y límites hacen falta aserciones específicas.
+
 ## Resultados de referencia
+
+Los datos siguientes corresponden a la entrega T02.03.
 
 [Commit `76ad560`](https://github.com/aledash3/sigem-sj-backend/commit/76ad560ce31bb86540e61fa3aedcdf3c1fff656b) · [Ejecución 49163029607](https://github.com/aledash3/sigem-sj-backend/actions/runs/49163029607) · Integración de los siete módulos en `main` mediante el [PR #20](https://github.com/aledash3/sigem-sj-backend/pull/20).
 
@@ -25,11 +40,15 @@ Prepara el [entorno de desarrollo](desarrollo.md). Con `uv`, ejecuta desde la ra
 
 ```bash
 uv sync --locked
-uv run --locked ruff check app tests
-uv run --locked python -m pytest -q --cov=app.services --cov-report=term-missing --cov-fail-under=70
+uv run --locked ruff check app tests scripts
+uv run --locked python -m pytest -q scripts/test_calidad.py
+uv run --locked python scripts/calidad.py
+uv run --locked python -m pytest -q tests/unit tests/test_venta_calculo.py --doctest-modules app/services/venta_calculo.py --cov=app.services --cov-report=term-missing --cov-report=json:.coverage-unit.json
+uv run --locked python scripts/calidad.py --cobertura .coverage-unit.json
+uv run --locked python -m pytest -q tests --cov=app.services --cov-report=term-missing --cov-fail-under=70
 ```
 
-Con Compose y la imagen actualizada, los comandos equivalentes son los siguientes.
+Con Compose puedes ejecutar Ruff y la suite de la aplicación. Ejecuta los controles de `scripts/` desde el repositorio local.
 
 ```bash
 docker compose exec api ruff check app tests
@@ -42,6 +61,7 @@ Pytest usa SQLite en memoria por defecto. Si faltan las variables de PostgreSQL,
 
 | Tipo | Caso | Archivo |
 | --- | --- | --- |
+| Regresión | Verificar el día local de una venta al cruzar el cierre de mes y el número de consultas del carrito. | [Fechas](../tests/test_venta_fechas.py) y [cotización](../tests/test_cotizacion.py) |
 | Unitarias | Descuentos, IVA, totales y vuelto con decimales. | [Cálculos de venta](../tests/test_venta_calculo.py) |
 | API y permisos | Crear una categoría, rechazar duplicados y verificar cambios de precio por rol. | [Categorías](../tests/test_categoria.py) y [productos](../tests/test_producto.py) |
 | Contratos OpenAPI | Comprobar las descripciones, los errores JSON y los tipos de contenido de las etiquetas, las facturas y los tickets. | [OpenAPI](../tests/test_openapi.py) |
@@ -57,7 +77,7 @@ Usa una base exclusiva de pruebas con permiso para crear esquemas. Configura las
 | Variable | Aplicación |
 | --- | --- |
 | `PRUEBAS_POSTGRESQL_URL` | Habilita los casos simultáneos de Clientes, Ventas e Inventario. |
-| `TEST_DATABASE_URL` | Cambia la base de las pruebas que usan la [fixture común](../tests/conftest.py). Úsala solo para la ejecución específica de Proveedores e Inventario. |
+| `TEST_DATABASE_URL` | Cambia la base de las pruebas que usan la [fixture común](../tests/conftest.py). Úsala solo para el grupo de PostgreSQL 18 indicado abajo. |
 
 Con `PRUEBAS_POSTGRESQL_URL` definida, ejecuta los tres casos.
 
@@ -72,7 +92,7 @@ uv run --locked python -m pytest -q tests/test_cliente_concurrencia.py tests/tes
 En otra sesión con `TEST_DATABASE_URL` definida, ejecuta el grupo de PostgreSQL 18.
 
 ```bash
-uv run --locked python -m pytest -q tests/proveedor tests/inventario
+uv run --locked python -m pytest -q tests/proveedor tests/inventario tests/test_venta_fechas.py tests/test_cotizacion.py
 ```
 
 Cada caso usa un esquema con nombre único y lo elimina al finalizar. El [flujo de CI](../.github/workflows/ci.yml) muestra cómo se separan ambas ejecuciones.

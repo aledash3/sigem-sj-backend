@@ -28,6 +28,12 @@ La revisión compara la propuesta con la regla de negocio, identifica la capa re
 
 La [guía de pruebas](pruebas.md) enlaza los resultados de Ruff, Pytest, PostgreSQL y la construcción en Docker. La autorización del SRI se verificó con una simulación. Las pruebas externas pendientes constan en el [alcance](requisitos.md#alcance-y-limitaciones).
 
+## Mantenimiento de la T02.04
+
+David Cruz utilizó Codex para revisar el código integrado en `desarrollo`, dividir módulos y pruebas, reproducir errores y añadir controles al CI. La reorganización se hizo exclusivamente para aplicar buenas prácticas y Clean Code. Los cambios de comportamiento se registraron por separado con sus pruebas de regresión.
+
+El trabajo original corresponde a Patricio Proaño (Configuración), Antony Cajamarca (Ventas), Hugo Saldarriaga (Clientes), Alan España (Proveedores e Inventario) y David Cruz (Caja, Reportes e integración continua). El historial conserva la autoría de cada contribución.
+
 ## Anexo individual de la T02_03
 
 El registro público resume el trabajo del grupo. Cada estudiante documenta **cada interacción utilizada** en el anexo de su PDF individual y presenta al menos un fragmento de código elaborado con apoyo de IA.
