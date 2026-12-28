@@ -13,10 +13,10 @@ Los identificadores corresponden a la SRS v1.0, secciones 3 y 4.1. Cada issue co
 | [Configuración](modulos.md#configuración) · RF-CF-01 a 07 | Patricio Proaño | [#1](https://github.com/aledash3/sigem-sj-backend/issues/1) | [#8](https://github.com/aledash3/sigem-sj-backend/pull/8) | [Permisos y precios](../tests/test_producto.py) |
 | [Proveedores](modulos.md#proveedores) · RF-PROV-01 a 06 | Alan España | [#2](https://github.com/aledash3/sigem-sj-backend/issues/2) | [#15](https://github.com/aledash3/sigem-sj-backend/pull/15) | [Pedidos y pagos](../tests/proveedor) |
 | [Inventario](modulos.md#inventario) · RF-INV-01 a 08 | Alan España | [#3](https://github.com/aledash3/sigem-sj-backend/issues/3) | [#16](https://github.com/aledash3/sigem-sj-backend/pull/16) | [Lotes y kardex](../tests/inventario) |
-| [Ventas](modulos.md#ventas) · RF-VEN-01 a 13 | Antony Cajamarca | [#4](https://github.com/aledash3/sigem-sj-backend/issues/4) | [#14](https://github.com/aledash3/sigem-sj-backend/pull/14) | [Cobros](../tests/test_venta.py) y [SRI simulado](../tests/test_comprobante.py) |
+| [Ventas](modulos.md#ventas) · RF-VEN-01 a 13 | Antony Cajamarca | [#4](https://github.com/aledash3/sigem-sj-backend/issues/4) | [#14](https://github.com/aledash3/sigem-sj-backend/pull/14) | [Cobros](../tests/ventas) y [SRI simulado](../tests/test_comprobante.py) |
 | [Caja](modulos.md#caja) · RF-CAJ-01 a 10 | David Cruz | [#5](https://github.com/aledash3/sigem-sj-backend/issues/5) | [#11](https://github.com/aledash3/sigem-sj-backend/pull/11) | [Arqueo](../tests/test_caja.py) |
 | [Clientes](modulos.md#clientes) · RF-CLI-01 a 12 | Hugo Saldarriaga | [#6](https://github.com/aledash3/sigem-sj-backend/issues/6) | [#17](https://github.com/aledash3/sigem-sj-backend/pull/17) | [Fiados y abonos](../tests/test_cliente.py) |
-| [Reportes](modulos.md#reportes) · RF-REP-01 a 09 | David Cruz | [#7](https://github.com/aledash3/sigem-sj-backend/issues/7) | [#12](https://github.com/aledash3/sigem-sj-backend/pull/12) y [#18](https://github.com/aledash3/sigem-sj-backend/pull/18) | [Totales y exportaciones](../tests/test_reportes.py) |
+| [Reportes](modulos.md#reportes) · RF-REP-01 a 09 | David Cruz | [#7](https://github.com/aledash3/sigem-sj-backend/issues/7) | [#12](https://github.com/aledash3/sigem-sj-backend/pull/12) y [#18](https://github.com/aledash3/sigem-sj-backend/pull/18) | [Totales y exportaciones](../tests/reportes) |
 
 ## Actores y permisos
 

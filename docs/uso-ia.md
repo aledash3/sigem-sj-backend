@@ -22,9 +22,9 @@ La revisión compara la propuesta con la regla de negocio, identifica la capa re
 | --- | --- | --- |
 | Configuración | Aceptar campos nulos o parámetros fuera de rango. | Se validaron entradas, tipos y rangos en [Productos](../tests/test_producto.py) y [Parámetros](../tests/test_parametro.py). También se verificaron la longitud de [`JWT_SECRETO`](../tests/test_configuracion.py) y la [inmutabilidad de la bitácora](../app/esquema.py). |
 | Proveedores e Inventario | Un pedido y su factura podían registrar costos distintos o bloquearse al recibirse simultáneamente. | Se priorizó el [costo facturado](../tests/inventario) y se ordenaron los bloqueos. [Dos recepciones concurrentes](../tests/test_inventario_concurrencia.py) dejan un único ingreso. |
-| Ventas | Un reenvío podía duplicar un cobro o aceptar una operación distinta. | Se compara el contenido asociado a `id_origen`. [Las pruebas de Ventas](../tests/test_venta.py) verifican reintentos, rechazo de cambios y reversión en caja. |
+| Ventas | Un reenvío podía duplicar un cobro o aceptar una operación distinta. | Se compara el contenido asociado a `id_origen`. [Las pruebas de Ventas](../tests/ventas) verifican reintentos, rechazo de cambios y reversión en caja. |
 | Clientes | Dos cajas podían comprometer el mismo crédito disponible. | El bloqueo del cliente protege el límite durante la operación. La [prueba concurrente](../tests/test_cliente_concurrencia.py) simula dos cajas. |
-| Caja y Reportes | Un cálculo con distintos tipos de IVA o un fiado anulado podía descuadrar los totales. | Se concilian importes por línea y se distingue el momento de la anulación. [Reportes](../tests/test_reportes.py) contrasta los saldos con el [arqueo de Caja](../tests/test_caja.py). |
+| Caja y Reportes | Un cálculo con distintos tipos de IVA o un fiado anulado podía descuadrar los totales. | Se concilian importes por línea y se distingue el momento de la anulación. [Reportes](../tests/reportes) contrasta los saldos con el [arqueo de Caja](../tests/test_caja.py). |
 
 La [guía de pruebas](pruebas.md) enlaza los resultados de Ruff, Pytest, PostgreSQL y la construcción en Docker. La autorización del SRI se verificó con una simulación. Las pruebas externas pendientes constan en el [alcance](requisitos.md#alcance-y-limitaciones).
 

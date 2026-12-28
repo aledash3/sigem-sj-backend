@@ -45,9 +45,9 @@ Pytest usa SQLite en memoria por defecto. Si faltan las variables de PostgreSQL,
 | Unitarias | Descuentos, IVA, totales y vuelto con decimales. | [Cálculos de venta](../tests/test_venta_calculo.py) |
 | API y permisos | Crear una categoría, rechazar duplicados y verificar cambios de precio por rol. | [Categorías](../tests/test_categoria.py) y [productos](../tests/test_producto.py) |
 | Contratos OpenAPI | Comprobar las descripciones, los errores JSON y los tipos de contenido de las etiquetas, las facturas y los tickets. | [OpenAPI](../tests/test_openapi.py) |
-| Integración | Recibir mercancía, vender por lotes y anular conservando cantidades y kardex. | [Ventas](../tests/test_venta.py) |
+| Integración | Recibir mercancía, vender por lotes y anular conservando cantidades y kardex. | [Ventas](../tests/ventas) |
 | Integración | Aplicar abonos a la deuda más antigua y comprobar que Caja registra un solo ingreso. | [Clientes](../tests/test_cliente.py) |
-| Regresión | Conciliar IVA mixto, fiados anulados y los importes exportados. | [Reportes](../tests/test_reportes.py) |
+| Regresión | Conciliar IVA mixto, fiados anulados y los importes exportados. | [Reportes](../tests/reportes) |
 | Simulación | Conservar el comprobante pendiente y reutilizar su numeración al reintentar. | [Comprobantes](../tests/test_comprobante.py) |
 
 ## Concurrencia en PostgreSQL
@@ -82,7 +82,7 @@ Cada caso usa un esquema con nombre único y lo elimina al finalizar. El [flujo 
 Para RNF-02, ejecuta el ensayo local con SQLite en memoria, sin `TEST_DATABASE_URL`.
 
 ```bash
-uv run --locked python -m pytest -q -s tests/test_reportes.py::test_rendimiento_mensual
+uv run --locked python -m pytest -q -s tests/reportes/test_rendimiento.py::test_rendimiento_mensual
 ```
 
 El ensayo prepara 10 000 ventas ficticias y mide por separado las consultas HTTP de ventas, inventario y cierres. Cada una debe terminar en menos de 15 segundos. El cronómetro excluye la carga de datos.

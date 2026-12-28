@@ -91,10 +91,10 @@ sequenceDiagram
 
 | Decisión | Aplicación en el backend | Cómo se verifica |
 | --- | --- | --- |
-| DA-01 · Evitar cobros duplicados | Un reenvío idéntico recupera la venta con `200`. Reutilizar el identificador con otros datos produce `409`. | [Reenvío de ventas](../tests/test_venta.py) |
+| DA-01 · Evitar cobros duplicados | Un reenvío idéntico recupera la venta con `200`. Reutilizar el identificador con otros datos produce `409`. | [Reenvío de ventas](../tests/ventas) |
 | DA-02 · Consistencia | Importes decimales, turno y productos bloqueados antes del cobro, una sola transacción. Los informes delimitan días según `America/Guayaquil`. | [Ventas simultáneas](../tests/test_venta_concurrencia.py) |
 | DA-03 · Control de acceso | La API verifica roles y registra las operaciones sensibles en una bitácora protegida. | [Cambios de precio](../tests/test_producto.py) |
-| DA-04 · Consultas separadas | [Reportes](../app/repositories/reporte_repository.py) lee las tablas compartidas y calcula resultados sin modificar las operaciones originales. | [Conciliación y exportaciones](../tests/test_reportes.py) |
+| DA-04 · Consultas separadas | [Reportes](../app/repositories/reporte_repository.py) lee las tablas compartidas y calcula resultados sin modificar las operaciones originales. | [Conciliación y exportaciones](../tests/reportes) |
 | DA-05 · Facturación separada del cobro | El envío simulado ocurre después de confirmar la venta. Si falla, el comprobante puede reintentarse con la misma clave y número. | [Comprobantes](../tests/test_comprobante.py) |
 
 La última decisión está implementada parcialmente. El envío sigue en la misma solicitud HTTP y el reintento se inicia desde la API. Consulta las [limitaciones de facturación](requisitos.md#alcance-y-limitaciones).

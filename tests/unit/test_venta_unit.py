@@ -8,6 +8,7 @@ import pytest
 
 from app.models.venta import DetalleVenta, Venta
 from app.schemas.venta_schema import CarritoEntrada, VentaEntrada
+from app.services import venta_carrito
 from app.services import venta_service as servicio
 from app.services.errores import Conflicto, ErrorNegocio, NoEncontrado
 
@@ -66,9 +67,9 @@ def test_cotizar_reune_lineas_y_aplica_solo_el_mayor_descuento(producto):
         SimpleNamespace(id=6, id_producto=1, id_categoria=None, cantidad_minima=3, porcentaje=40),
     ]
     with (
-        patch.object(servicio.producto_repository, "buscar_por_ids", return_value={1: producto}),
+        patch.object(venta_carrito.producto_repository, "buscar_por_ids", return_value={1: producto}),
         patch.object(
-            servicio.promocion_service.promocion_repository, "vigentes_para", return_value=ofertas
+            venta_carrito.promocion_service.promocion_repository, "vigentes_para", return_value=ofertas
         ),
     ):
         resultado = servicio.cotizar(db, carrito)
@@ -102,7 +103,7 @@ def test_cobro_registra_solo_el_total_no_el_efectivo_recibido(producto):
         patch.object(CAJA, "registrar_venta") as cobrar,
         patch.object(INVENTARIO, "consumir") as consumir,
         patch.object(
-            servicio.promocion_service.promocion_repository, "vigentes_para", return_value=[]
+            venta_carrito.promocion_service.promocion_repository, "vigentes_para", return_value=[]
         ),
     ):
 

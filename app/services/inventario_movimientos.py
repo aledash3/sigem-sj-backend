@@ -1,5 +1,6 @@
 """Descuento FEFO y registro de movimientos en la transacción del llamador."""
 
+from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from sqlalchemy.orm import Session
@@ -13,6 +14,17 @@ from app.repositories import (
     producto_repository,
 )
 from app.services.errores import Conflicto, ErrorNegocio, NoEncontrado
+
+LIMITE_CANTIDAD = Decimal("999999999.999")
+
+
+def validar_caducidad(producto: Producto, fecha: date | None, hoy: date) -> None:
+    if producto.es_perecible and fecha is None:
+        raise ErrorNegocio(
+            f"{producto.nombre}: la fecha de caducidad es obligatoria para un producto perecedero."
+        )
+    if fecha is not None and fecha < hoy:
+        raise ErrorNegocio(f"{producto.nombre}: la fecha de caducidad no puede estar en el pasado.")
 
 
 def _producto(sesion: Session, id_producto: int) -> Producto:
@@ -135,9 +147,7 @@ def buscar_salida(
         if movimiento is None:
             raise NoEncontrado("El movimiento de salida no existe.")
     elif referencia is not None:
-        movimiento = movimiento_repository.salida_por_referencia(
-            sesion, id_producto, referencia
-        )
+        movimiento = movimiento_repository.salida_por_referencia(sesion, id_producto, referencia)
     if movimiento is not None and (
         movimiento.id_producto != id_producto or movimiento.tipo != "SALIDA"
     ):

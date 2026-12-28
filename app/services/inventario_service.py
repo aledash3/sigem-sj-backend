@@ -26,8 +26,13 @@ from app.schemas.inventario_schema import (
     CaducidadEntrada,
     RecepcionEntrada,
 )
-from app.services import bitacora_service, parametro_service
-from app.services.errores import Conflicto, ErrorNegocio, NoEncontrado
+from app.services import (
+    bitacora_service,
+    inventario_ajustes,
+    inventario_reintegros,
+    parametro_service,
+)
+from app.services.errores import Conflicto, ErrorNegocio
 from app.services.inventario_codigos import (
     _asignar_codigo_interno,
     _generar_ean13,
@@ -36,21 +41,22 @@ from app.services.inventario_codigos import (
 )
 from app.services.inventario_documentos import _recepcion_de_compra, _recepcion_de_pedido
 from app.services.inventario_movimientos import (
+    LIMITE_CANTIDAD,
     _descontar_lotes,
-    _lote_unico,
     _movimiento,
     _producto,
-    buscar_salida,
     consumir,
-    descontar_stock,
-    leer_detalle_lote,
+    validar_caducidad,
 )
+from app.services.inventario_reintegros import _devolver_a_lotes, _lote_generico
 
 # Conservamos la interfaz del módulo al separar las reglas por responsabilidad.
 __all__ = [
     "_asignar_codigo_interno",
     "_descontar_lotes",
+    "_devolver_a_lotes",
     "_generar_ean13",
+    "_lote_generico",
     "ajustar",
     "alertas",
     "asignar_codigo_barras",
@@ -63,7 +69,6 @@ __all__ = [
 ]
 
 ECUADOR = ZoneInfo("America/Guayaquil")
-LIMITE_CANTIDAD = Decimal("999999999.999")
 
 
 def _hoy_ecuador() -> date:
@@ -71,12 +76,7 @@ def _hoy_ecuador() -> date:
 
 
 def _validar_caducidad(producto: Producto, fecha: date | None) -> None:
-    if producto.es_perecible and fecha is None:
-        raise ErrorNegocio(
-            f"{producto.nombre}: la fecha de caducidad es obligatoria para un producto perecedero."
-        )
-    if fecha is not None and fecha < _hoy_ecuador():
-        raise ErrorNegocio(f"{producto.nombre}: la fecha de caducidad no puede estar en el pasado.")
+    validar_caducidad(producto, fecha, _hoy_ecuador())
 
 
 def recibir(
@@ -210,69 +210,6 @@ def _marcar_recibido(sesion: Session, origen: str, id_documento: int) -> None:
         compra_pedido.estado_recepcion = "RECIBIDA"
 
 
-def _lote_generico(sesion: Session, producto: Producto, cantidad: Decimal) -> LoteCaducidad:
-    if cantidad > LIMITE_CANTIDAD:
-        raise ErrorNegocio("La cantidad supera el máximo permitido.")
-    codigo = f"REINTEGRO-{producto.id}"
-    lote = lote_repository.buscar_por_codigo(sesion, producto.id, codigo)
-    if lote is None:
-        lote = LoteCaducidad(
-            id_producto=producto.id,
-            codigo_lote=codigo,
-            cantidad_inicial=cantidad,
-            cantidad_disponible=cantidad,
-            costo_unitario=producto.costo_unitario,
-            fecha_ingreso=_hoy_ecuador(),
-            fecha_caducidad=None,
-        )
-        try:
-            lote_repository.guardar(sesion, lote)
-        except IntegrityError as error:
-            raise Conflicto("No se pudo crear el lote de reintegro por una colisión.") from error
-    else:
-        if (
-            lote.cantidad_inicial + cantidad > LIMITE_CANTIDAD
-            or lote.cantidad_disponible + cantidad > LIMITE_CANTIDAD
-        ):
-            raise ErrorNegocio("El lote genérico supera el máximo permitido.")
-        lote.cantidad_inicial += cantidad
-        lote.cantidad_disponible += cantidad
-    return lote
-
-
-def _devolver_a_lotes(
-    sesion: Session,
-    producto: Producto,
-    cantidad: Decimal,
-    movimiento: MovimientoInventario,
-) -> list[tuple[LoteCaducidad, Decimal]]:
-    """Devuelve a cada lote original lo que salió de él, conservando su caducidad."""
-    restante = cantidad
-    devueltos: list[tuple[LoteCaducidad, Decimal]] = []
-    detalle = movimiento.detalle_lotes
-    if not isinstance(detalle, list):
-        detalle = []
-    for item in detalle:
-        if restante <= 0:
-            break
-        origen = leer_detalle_lote(item)
-        if origen is None:
-            continue
-        id_lote, cantidad_origen = origen
-        lote = lote_repository.buscar_por_id(sesion, id_lote, bloquear=True)
-        if lote is None or lote.id_producto != producto.id:
-            continue
-        devolver = min(cantidad_origen, restante)
-        if lote.cantidad_disponible + devolver > lote.cantidad_inicial:
-            continue
-        lote.cantidad_disponible += devolver
-        restante -= devolver
-        devueltos.append((lote, devolver))
-    if restante > 0:
-        devueltos.append((_lote_generico(sesion, producto, restante), restante))
-    return devueltos
-
-
 def reintegrar(
     sesion: Session,
     id_producto: int,
@@ -283,115 +220,15 @@ def reintegrar(
     id_movimiento: int | None = None,
 ) -> MovimientoInventario:
     """Contrato para Ventas al anular: devuelve cada cantidad a su lote de origen."""
-    if cantidad <= 0:
-        raise ErrorNegocio("La cantidad de reintegro debe ser mayor que cero.")
-    producto = _producto(sesion, id_producto)
-    if producto.stock_actual + cantidad > LIMITE_CANTIDAD:
-        raise ErrorNegocio(f"{producto.nombre}: el stock supera el máximo permitido.")
-    if id_lote is not None:
-        lote = lote_repository.buscar_por_id(sesion, id_lote, bloquear=True)
-        if lote is None or lote.id_producto != id_producto:
-            raise NoEncontrado("El lote no existe para ese producto.")
-        if lote.cantidad_disponible + cantidad > lote.cantidad_inicial:
-            raise ErrorNegocio("La cantidad reintegrada supera la cantidad consumida del lote.")
-        lote.cantidad_disponible += cantidad
-        devueltos = [(lote, cantidad)]
-    else:
-        movimiento = buscar_salida(sesion, id_producto, id_movimiento, referencia)
-        if movimiento is not None:
-            if referencia is None:
-                referencia = movimiento.referencia
-            ya_devuelto = (
-                movimiento_repository.total_reintegrado(sesion, id_producto, referencia)
-                if referencia is not None
-                else Decimal(0)
-            )
-            if ya_devuelto + cantidad > abs(movimiento.cantidad):
-                raise ErrorNegocio(
-                    "La cantidad de reintegro supera lo que queda de la salida original."
-                )
-            devueltos = _devolver_a_lotes(sesion, producto, cantidad, movimiento)
-        else:
-            devueltos = [(_lote_generico(sesion, producto, cantidad), cantidad)]
-    producto.stock_actual += cantidad
-    return _movimiento(
-        sesion,
-        producto,
-        actor,
-        "REINTEGRO",
-        cantidad,
-        producto.stock_actual,
-        referencia=referencia,
-        id_lote=_lote_unico(devueltos),
-        usados=devueltos,
+    return inventario_reintegros.reintegrar(
+        sesion, id_producto, cantidad, actor, _hoy_ecuador(), referencia, id_lote, id_movimiento
     )
-
-
-def _entrada_por_ajuste(sesion: Session, producto: Producto, datos: AjusteEntrada) -> int:
-    _validar_caducidad(producto, datos.fecha_caducidad)
-    if producto.stock_actual + datos.cantidad > LIMITE_CANTIDAD:
-        raise ErrorNegocio(f"{producto.nombre}: el stock supera el máximo permitido.")
-    if (
-        datos.codigo_lote is not None
-        and lote_repository.buscar_por_codigo(sesion, producto.id, datos.codigo_lote)
-        is not None
-    ):
-        raise Conflicto("Ya existe un lote con ese código.")
-    lote = LoteCaducidad(
-        id_producto=producto.id,
-        codigo_lote=datos.codigo_lote,
-        cantidad_inicial=datos.cantidad,
-        cantidad_disponible=datos.cantidad,
-        costo_unitario=producto.costo_unitario,
-        fecha_ingreso=_hoy_ecuador(),
-        fecha_caducidad=datos.fecha_caducidad,
-    )
-    lote_repository.guardar(sesion, lote)
-    producto.stock_actual += datos.cantidad
-    return lote.id
 
 
 def ajustar(
     sesion: Session, datos: AjusteEntrada, actor: Usuario
 ) -> tuple[MovimientoInventario, Decimal]:
-    """RF-INV-04: entrada o salida autorizada, con motivo y registro en el kardex."""
-    if datos.cantidad <= 0:
-        raise ErrorNegocio("La cantidad del ajuste debe ser mayor que cero.")
-    try:
-        with transaccion(sesion):
-            producto = _producto(sesion, datos.id_producto)
-            if not producto.activo:
-                raise Conflicto("No se puede ajustar un producto inactivo.")
-            if datos.tipo == "ENTRADA":
-                id_lote = _entrada_por_ajuste(sesion, producto, datos)
-                usados = None
-                cantidad = datos.cantidad
-            else:
-                cantidad = -datos.cantidad
-                usados = descontar_stock(sesion, producto, datos.cantidad)
-                id_lote = _lote_unico(usados)
-            movimiento = _movimiento(
-                sesion, producto, actor, "AJUSTE", cantidad, producto.stock_actual,
-                motivo=datos.motivo, referencia="AJUSTE", id_lote=id_lote, usados=usados,
-            )
-            bitacora_service.registrar(
-                sesion,
-                actor.id,
-                "inventario",
-                "AJUSTE",
-                None,
-                {
-                    "id_producto": producto.id,
-                    "tipo": datos.tipo,
-                    "cantidad": str(datos.cantidad),
-                    "motivo": datos.motivo,
-                },
-            )
-    except IntegrityError as error:
-        raise Conflicto("Ya existe un lote con ese código.") from error
-    sesion.refresh(movimiento)
-    stock = producto.stock_actual
-    return movimiento, stock
+    return inventario_ajustes.ajustar(sesion, datos, actor, _hoy_ecuador())
 
 
 def listar_lotes(
@@ -419,7 +256,8 @@ def kardex(
 def alertas(sesion: Session) -> AlertasRespuesta:
     """RF-INV-06 y 07: stock bajo el mínimo y lotes dentro del umbral de caducidad."""
     dias = int(parametro_service.valor(sesion, "dias_aviso_caducidad", "7"))
-    limite = _hoy_ecuador() + timedelta(days=dias)
+    hoy = _hoy_ecuador()
+    limite = hoy + timedelta(days=dias)
     stock = [
         AlertaStock(
             producto=producto,
@@ -435,7 +273,7 @@ def alertas(sesion: Session) -> AlertasRespuesta:
             id_lote=lote.id,
             codigo_lote=lote.codigo_lote,
             fecha_caducidad=lote.fecha_caducidad,
-            dias_restantes=(lote.fecha_caducidad - _hoy_ecuador()).days,
+            dias_restantes=(lote.fecha_caducidad - hoy).days,
             cantidad_disponible=lote.cantidad_disponible,
         )
         for lote in lote_repository.por_vencer(sesion, limite)
