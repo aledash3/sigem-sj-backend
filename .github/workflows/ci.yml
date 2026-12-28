@@ -72,9 +72,15 @@ jobs:
           export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
           export JWT_SECRETO="$(openssl rand -hex 32)"
           uv run --locked python -m pytest -q tests/unit tests/test_venta_calculo.py \
-            --doctest-modules app/services/venta_calculo.py \
-            --cov=app.services --cov-report=term-missing --cov-report=json:.coverage-unit.json
-          python scripts/calidad.py --cobertura .coverage-unit.json
+            --doctest-modules app/services/venta_calculo.py app/services/identificacion.py \
+            --cov=app --cov-report=term-missing --cov-report=json:cobertura-unitaria.json
+          python scripts/calidad.py --cobertura cobertura-unitaria.json
+      - name: Publicar el reporte de coverage.py
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: cobertura-unitaria
+          path: cobertura-unitaria.json
+          if-no-files-found: error
       - name: Ejecutar Pytest y exigir un 70 % de cobertura en los servicios
         run: |
           # Las pruebas usan SQLite en memoria y configuración temporal.
