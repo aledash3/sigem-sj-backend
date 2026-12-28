@@ -67,7 +67,7 @@ def _cargar_productos(sesion: Session, ids: list[int], bloquear: bool) -> dict[i
     if bloquear:
         productos = integraciones.bloquear_productos(sesion, ids)
     else:
-        productos = {i: p for i in ids if (p := producto_repository.buscar_por_id(sesion, i))}
+        productos = producto_repository.buscar_por_ids(sesion, ids)
     for id_producto in ids:
         producto = productos.get(id_producto)
         if producto is None:

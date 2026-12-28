@@ -10,6 +10,11 @@ def buscar_por_id(sesion: Session, id_producto: int) -> Producto | None:
     return sesion.get(Producto, id_producto)
 
 
+def buscar_por_ids(sesion: Session, ids: list[int]) -> dict[int, Producto]:
+    consulta = select(Producto).where(Producto.id.in_(ids))
+    return {producto.id: producto for producto in sesion.scalars(consulta)}
+
+
 def buscar_por_id_bloqueado(sesion: Session, id_producto: int) -> Producto | None:
     return sesion.scalar(
         select(Producto).where(Producto.id == id_producto).with_for_update(of=Producto)
