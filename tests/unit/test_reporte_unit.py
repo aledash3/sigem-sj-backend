@@ -210,7 +210,7 @@ def test_cierres_y_anulaciones():
     ]
 
 
-def test_frecuentes_y_mensual():
+def test_frecuentes_con_y_sin_fuentes():
     sesion = MagicMock()
     desde, hasta = date(2026, 12, 1), date(2026, 12, 31)
 
@@ -227,6 +227,9 @@ def test_frecuentes_y_mensual():
         rf = reporte_service.frecuentes(sesion, desde, hasta, None)
     assert rf.totales == {"clientes": 1, "total": Decimal("120.00")}
 
+
+def test_mensual_separa_comprobantes_y_compras():
+    sesion = MagicMock()
     venta_tbl = SimpleNamespace(c={})
     comprobantes = [
         (Decimal("10.00"), Decimal("1.50"), Decimal("11.50"), "FACTURA"),

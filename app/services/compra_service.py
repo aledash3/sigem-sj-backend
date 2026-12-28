@@ -16,6 +16,7 @@ from app.repositories import (
 from app.schemas.proveedor_schema import CompraEntrada
 from app.services import bitacora_service, proveedor_service
 from app.services.errores import Conflicto, ErrorNegocio, NoEncontrado
+from app.services.pedido_service import validar_detalles_pedido_compra
 
 CENTAVO = Decimal("0.01")
 LIMITE_IMPORTE = Decimal("999999999999.99")
@@ -68,6 +69,64 @@ def buscar(
     )
 
 
+def _validar_pedido(sesion: Session, datos: CompraEntrada) -> None:
+    pedido = pedido_repository.buscar_por_id(
+        sesion, datos.id_pedido, bloquear=True
+    )
+    if pedido is None:
+        raise NoEncontrado("El pedido no existe.")
+    if pedido.id_proveedor != datos.id_proveedor:
+        raise Conflicto("El pedido pertenece a otro proveedor.")
+    if pedido.estado == "CANCELADO":
+        raise Conflicto("No se puede facturar un pedido cancelado.")
+    if pedido.estado == "RECIBIDO" or pedido.estado_recepcion == "RECIBIDA":
+        raise Conflicto("El pedido ya fue recibido; no admite otra factura.")
+    if compra_repository.listar_por_pedido(sesion, pedido.id):
+        raise Conflicto("El pedido ya tiene una factura asociada.")
+    validar_detalles_pedido_compra(pedido, datos)
+
+
+def _calcular_detalles(sesion: Session, datos: CompraEntrada):
+    productos_por_id = _productos(sesion, datos.detalles)
+
+    detalles = []
+    valor_iva = Decimal(0)
+    for detalle in datos.detalles:
+        producto = productos_por_id[detalle.id_producto]
+        base = _dinero(detalle.cantidad * detalle.costo_unitario)
+        if base > LIMITE_IMPORTE:
+            raise ErrorNegocio(
+                "El subtotal de una línea excede el máximo permitido."
+            )
+        valor_iva += _dinero(base * producto.tarifa_iva / Decimal(100))
+        detalles.append(
+            DetalleCompraProveedor(
+                id_producto=detalle.id_producto,
+                cantidad=detalle.cantidad,
+                costo_unitario=detalle.costo_unitario,
+                subtotal_linea=base,
+            )
+        )
+    subtotal = sum(
+        (detalle.subtotal_linea for detalle in detalles), Decimal(0)
+    )
+    valor_iva = _dinero(valor_iva)
+    if (
+        subtotal > LIMITE_IMPORTE
+        or valor_iva > LIMITE_IMPORTE
+        or subtotal + valor_iva > LIMITE_IMPORTE
+    ):
+        raise ErrorNegocio(
+            "El total de la factura excede el máximo permitido."
+        )
+    if datos.valor_iva is not None and _dinero(datos.valor_iva) != valor_iva:
+        raise ErrorNegocio(
+            "El IVA enviado no coincide con el calculado por el servidor "
+            f"({valor_iva})."
+        )
+    return detalles, subtotal, valor_iva
+
+
 def registrar(
     sesion: Session, datos: CompraEntrada, actor: Usuario
 ) -> CompraProveedor:
@@ -76,68 +135,8 @@ def registrar(
         with transaccion(sesion):
             proveedor_service.obtener_activo(sesion, datos.id_proveedor)
             if datos.id_pedido is not None:
-                pedido = pedido_repository.buscar_por_id(
-                    sesion, datos.id_pedido, bloquear=True
-                )
-                if pedido is None:
-                    raise NoEncontrado("El pedido no existe.")
-                if pedido.id_proveedor != datos.id_proveedor:
-                    raise Conflicto("El pedido pertenece a otro proveedor.")
-                if pedido.estado == "CANCELADO":
-                    raise Conflicto("No se puede facturar un pedido cancelado.")
-                if pedido.estado == "RECIBIDO" or pedido.estado_recepcion == "RECIBIDA":
-                    raise Conflicto("El pedido ya fue recibido; no admite otra factura.")
-                if compra_repository.listar_por_pedido(sesion, pedido.id):
-                    raise Conflicto("El pedido ya tiene una factura asociada.")
-                cantidades_pedido = {
-                    detalle.id_producto: Decimal(detalle.cantidad)
-                    for detalle in pedido.detalles
-                }
-                cantidades_compra = {
-                    detalle.id_producto: Decimal(detalle.cantidad)
-                    for detalle in datos.detalles
-                }
-                if cantidades_compra != cantidades_pedido:
-                    raise Conflicto(
-                        "Los productos y cantidades de la factura deben coincidir con el pedido."
-                    )
-            productos_por_id = _productos(sesion, datos.detalles)
-
-            detalles = []
-            valor_iva = Decimal(0)
-            for detalle in datos.detalles:
-                producto = productos_por_id[detalle.id_producto]
-                base = _dinero(detalle.cantidad * detalle.costo_unitario)
-                if base > LIMITE_IMPORTE:
-                    raise ErrorNegocio(
-                        "El subtotal de una línea excede el máximo permitido."
-                    )
-                valor_iva += _dinero(base * producto.tarifa_iva / Decimal(100))
-                detalles.append(
-                    DetalleCompraProveedor(
-                        id_producto=detalle.id_producto,
-                        cantidad=detalle.cantidad,
-                        costo_unitario=detalle.costo_unitario,
-                        subtotal_linea=base,
-                    )
-                )
-            subtotal = sum(
-                (detalle.subtotal_linea for detalle in detalles), Decimal(0)
-            )
-            valor_iva = _dinero(valor_iva)
-            if (
-                subtotal > LIMITE_IMPORTE
-                or valor_iva > LIMITE_IMPORTE
-                or subtotal + valor_iva > LIMITE_IMPORTE
-            ):
-                raise ErrorNegocio(
-                    "El total de la factura excede el máximo permitido."
-                )
-            if datos.valor_iva is not None and _dinero(datos.valor_iva) != valor_iva:
-                raise ErrorNegocio(
-                    "El IVA enviado no coincide con el calculado por el servidor "
-                    f"({valor_iva})."
-                )
+                _validar_pedido(sesion, datos)
+            detalles, subtotal, valor_iva = _calcular_detalles(sesion, datos)
             compra = CompraProveedor(
                 id_proveedor=datos.id_proveedor,
                 id_pedido=datos.id_pedido,

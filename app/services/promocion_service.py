@@ -42,6 +42,8 @@ def desactivar(sesion: Session, id_promocion: int, actor: Usuario) -> Promocion:
         promocion = promocion_repository.buscar_por_id(sesion, id_promocion)
         if promocion is None:
             raise NoEncontrado("La promoción no existe.")
+        if not promocion.activa:
+            return promocion
         promocion.activa = False
         bitacora_service.registrar(sesion, actor.id, "promocion", "DESACTIVAR",
                                    {"id": promocion.id, "activa": True}, {"id": promocion.id, "activa": False})

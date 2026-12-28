@@ -134,6 +134,14 @@ def test_editar_al_cambiar_de_categoria_hereda_su_iva(sesion):
     assert (producto.id_categoria, producto.tarifa_iva) == (2, Decimal(15))
 
 
+def test_editar_codigo_duplicado_revierte(sesion):
+    sesion.flush.side_effect = _error_integridad("producto.codigo_barras")
+    with patch(f"{PRODUCTOS}.buscar_por_id", return_value=_producto()), pytest.raises(Conflicto, match="barras"):
+        producto_service.editar(sesion, 1, ProductoCambios(codigo_barras="7861234567890"))
+    sesion.rollback.assert_called_once()
+    sesion.commit.assert_not_called()
+
+
 def test_editar_producto_inexistente(sesion):
     with patch(f"{PRODUCTOS}.buscar_por_id", return_value=None), pytest.raises(NoEncontrado):
         producto_service.editar(sesion, 99, ProductoCambios(nombre="X"))
@@ -162,7 +170,11 @@ def test_desactivar_producto_y_auditar(sesion, bitacora):
     producto = _producto()
     with patch(f"{PRODUCTOS}.buscar_por_id", return_value=producto):
         assert producto_service.desactivar(sesion, 1, ACTOR).activo is False
-    assert bitacora.call_args.args[3] == "DESACTIVAR"
+        producto_service.desactivar(sesion, 1, ACTOR)
+    bitacora.assert_called_once()
+    assert bitacora.call_args.args[3:] == (
+        "DESACTIVAR", {"id": 1, "activo": True}, {"id": 1, "activo": False}
+    )
 
 
 def test_obtener_por_codigo_de_barras(sesion):

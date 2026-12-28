@@ -27,7 +27,7 @@ El administrador gestiona los usuarios y el catálogo. Cualquier sesión puede c
 
 ## Proveedores
 
-**RF-PROV-01 a 06** · [Issue #2](https://github.com/aledash3/sigem-sj-backend/issues/2) · [PR #15](https://github.com/aledash3/sigem-sj-backend/pull/15) · [Pruebas](../tests/test_proveedor.py)
+**RF-PROV-01 a 06** · [Issue #2](https://github.com/aledash3/sigem-sj-backend/issues/2) · [PR #15](https://github.com/aledash3/sigem-sj-backend/pull/15) · [Pruebas](../tests/proveedor)
 
 El administrador y el bodeguero gestionan proveedores, pedidos y compras. Cualquier sesión puede consultarlos. Solo el administrador confirma pagos.
 
@@ -45,7 +45,7 @@ El administrador y el bodeguero gestionan proveedores, pedidos y compras. Cualqu
 
 ## Inventario
 
-**RF-INV-01 a 08** · [Issue #3](https://github.com/aledash3/sigem-sj-backend/issues/3) · [PR #16](https://github.com/aledash3/sigem-sj-backend/pull/16) · [Pruebas](../tests/test_inventario.py)
+**RF-INV-01 a 08** · [Issue #3](https://github.com/aledash3/sigem-sj-backend/issues/3) · [PR #16](https://github.com/aledash3/sigem-sj-backend/pull/16) · [Pruebas](../tests/inventario)
 
 El administrador y el bodeguero reciben mercancía y generan etiquetas. Cualquier sesión puede consultar lotes, alertas y kardex. Solo el administrador registra ajustes manuales.
 
@@ -64,7 +64,7 @@ El administrador y el bodeguero reciben mercancía y generan etiquetas. Cualquie
 
 ## Ventas
 
-**RF-VEN-01 a 13** · [Issue #4](https://github.com/aledash3/sigem-sj-backend/issues/4) · [PR #14](https://github.com/aledash3/sigem-sj-backend/pull/14) · [Pruebas](../tests/test_venta.py)
+**RF-VEN-01 a 13** · [Issue #4](https://github.com/aledash3/sigem-sj-backend/issues/4) · [PR #14](https://github.com/aledash3/sigem-sj-backend/pull/14) · [Pruebas](../tests/ventas)
 
 El cajero y el administrador cotizan y cobran. El administrador gestiona promociones y autoriza anulaciones con motivo.
 
@@ -145,7 +145,7 @@ El cajero y el administrador registran clientes, consultan su historial y cobran
 
 ## Reportes
 
-**RF-REP-01 a 09** · [Issue #7](https://github.com/aledash3/sigem-sj-backend/issues/7) · [PR #12](https://github.com/aledash3/sigem-sj-backend/pull/12) · [PR #18](https://github.com/aledash3/sigem-sj-backend/pull/18) · [Pruebas](../tests/test_reportes.py)
+**RF-REP-01 a 09** · [Issue #7](https://github.com/aledash3/sigem-sj-backend/issues/7) · [PR #12](https://github.com/aledash3/sigem-sj-backend/pull/12) · [PR #18](https://github.com/aledash3/sigem-sj-backend/pull/18) · [Pruebas](../tests/reportes)
 
 El administrador puede consultar los ocho informes. El cajero solo puede consultar sus propios cierres. Usa `formato=json`, `pdf` o `xlsx` con los mismos filtros y permisos.
 

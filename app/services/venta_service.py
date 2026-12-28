@@ -12,7 +12,6 @@ Registrar sigue 2 → 3 y anular sigue 1 → 2 → 3. Cualquier operación nueva
 filas debe respetar el mismo orden.
 """
 
-from collections import defaultdict
 from decimal import Decimal
 
 from sqlalchemy.exc import IntegrityError
@@ -20,7 +19,6 @@ from sqlalchemy.orm import Session
 
 from app.database import transaccion
 from app.models.comprobante_sri import ANULADO, PENDIENTE
-from app.models.producto import Producto
 from app.models.usuario import Usuario
 from app.models.venta import (
     ANULADA,
@@ -33,75 +31,24 @@ from app.models.venta import (
     Venta,
     ahora_ecuador,
 )
-from app.repositories import producto_repository, venta_repository
+from app.repositories import venta_repository
 from app.schemas.venta_schema import (
-    CarritoEntrada,
-    CotizacionRespuesta,
-    LineaEntrada,
     TotalesTurno,
     VentaEntrada,
 )
-from app.services import bitacora_service, cliente_service, comprobante_service, promocion_service
+from app.services import bitacora_service, cliente_service, comprobante_service
 from app.services import venta_integraciones as integraciones
 from app.services.errores import Conflicto, ErrorNegocio, NoEncontrado
 from app.services.identificacion import validar_identificacion
 from app.services.sri import Comprador
 from app.services.venta_calculo import (
     CERO,
-    LineaCalculada,
-    calcular_linea,
     calcular_vuelto,
     totalizar,
 )
+from app.services.venta_carrito import _agrupar, _calcular, cotizar
 
-
-def _agrupar(detalles: list[LineaEntrada]) -> dict[int, Decimal]:
-    """Suma las líneas repetidas del mismo producto conservando el orden del carrito."""
-    cantidades: dict[int, Decimal] = defaultdict(Decimal)
-    for linea in detalles:
-        cantidades[linea.id_producto] += linea.cantidad
-    return dict(cantidades)
-
-
-def _cargar_productos(sesion: Session, ids: list[int], bloquear: bool) -> dict[int, Producto]:
-    if bloquear:
-        productos = integraciones.bloquear_productos(sesion, ids)
-    else:
-        productos = {i: p for i in ids if (p := producto_repository.buscar_por_id(sesion, i))}
-    for id_producto in ids:
-        producto = productos.get(id_producto)
-        if producto is None:
-            raise NoEncontrado(f"El producto {id_producto} no existe.")
-        if not producto.activo:
-            raise ErrorNegocio(f"El producto {producto.nombre} está desactivado y no se puede vender.")
-    return productos
-
-
-def _calcular(sesion: Session, cantidades: dict[int, Decimal], bloquear: bool) -> tuple[dict[int, Producto], list[LineaCalculada]]:
-    productos = _cargar_productos(sesion, list(cantidades), bloquear)
-    promociones = promocion_service.mejor_descuento(sesion, productos, cantidades)
-    lineas = []
-    for id_producto, cantidad in cantidades.items():
-        producto = productos[id_producto]
-        promocion = promociones.get(id_producto)
-        lineas.append(calcular_linea(
-            id_producto=id_producto,
-            nombre_producto=producto.nombre,
-            cantidad=cantidad,
-            precio_unitario=Decimal(producto.precio_venta),
-            costo_unitario=Decimal(producto.costo_unitario),
-            tarifa_iva=Decimal(producto.tarifa_iva),
-            porcentaje_descuento=Decimal(promocion.porcentaje) if promocion else CERO,
-            id_promocion=promocion.id if promocion else None,
-        ))
-    return productos, lineas
-
-
-def cotizar(sesion: Session, carrito: CarritoEntrada) -> CotizacionRespuesta:
-    """RF-VEN-02 a 05: recalcula el carrito sin guardar nada ni reservar stock."""
-    _, lineas = _calcular(sesion, _agrupar(carrito.detalles), bloquear=False)
-    totales = totalizar(lineas)
-    return CotizacionRespuesta(detalles=[l.__dict__ for l in lineas], **totales.__dict__)
+__all__ = ["anular", "cotizar", "listar", "obtener", "registrar", "ticket", "totales_turno"]
 
 
 def _comprador(sesion: Session, datos: VentaEntrada) -> Comprador:
@@ -152,6 +99,15 @@ def _repetida(venta: Venta, datos: VentaEntrada) -> Venta:
     return venta
 
 
+def _pago(datos: VentaEntrada, total: Decimal) -> tuple[Decimal, Decimal]:
+    if datos.medio_pago != EFECTIVO:
+        return total, CERO
+    try:
+        return datos.monto_recibido, calcular_vuelto(total, datos.monto_recibido)
+    except ValueError as error:
+        raise ErrorNegocio(str(error)) from error
+
+
 def registrar(sesion: Session, datos: VentaEntrada, cajero: Usuario) -> tuple[Venta, bool]:
     """RF-VEN-06 a 11. Devuelve la venta y si se creó ahora (False si era un reenvío)."""
     existente = venta_repository.buscar_por_origen(sesion, datos.id_origen)
@@ -164,14 +120,7 @@ def registrar(sesion: Session, datos: VentaEntrada, cajero: Usuario) -> tuple[Ve
             productos, lineas = _calcular(sesion, _agrupar(datos.detalles), bloquear=True)
             totales = totalizar(lineas)
 
-            if datos.medio_pago == EFECTIVO:
-                try:
-                    recibido = datos.monto_recibido
-                    vuelto = calcular_vuelto(totales.total, recibido)
-                except ValueError as error:
-                    raise ErrorNegocio(str(error)) from error
-            else:
-                recibido, vuelto = totales.total, CERO
+            recibido, vuelto = _pago(datos, totales.total)
             if datos.id_cliente is not None:
                 cliente_service.validar_venta(sesion, datos.id_cliente, datos.medio_pago == FIADO)
             comprador = _comprador(sesion, datos) if datos.solicita_factura else None
